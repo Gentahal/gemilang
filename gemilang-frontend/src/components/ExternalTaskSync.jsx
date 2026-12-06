@@ -1,55 +1,80 @@
 import { useState, useEffect, useId } from "react";
+import {
+  API_BASE_URL,
+  apiRequest,
+  ensureAuthenticated,
+  fetchCompetitions,
+  fetchMatchmakingPartners,
+  fetchInvitations,
+  fetchMyTeams,
+  sendInvitation,
+  respondToInvitation,
+  createTeam,
+  formatIndonesianDate,
+} from "../services/api";
 
-const API_URL = "https://jsonplaceholder.typicode.com/todos";
-
-async function requestExternalTasks(simulateFailure = false, signal) {
-  const targetEndpoint = simulateFailure
-    ? "https://jsonplaceholder.typicode.com/invalid-endpoint-404"
-    : `${API_URL}?_limit=6`;
-
-  const response = await fetch(targetEndpoint, { signal });
-
-  if (!response.ok) {
-    throw new Error(
-      `Gagal mengambil data backlog dari server (Status HTTP ${response.status}).`
-    );
+async function requestSobatPodiumData(simulateFailure = false, signal) {
+  if (simulateFailure) {
+    await apiRequest("/invalid-endpoint-404", { signal, retryAuth: false });
+    return null;
   }
 
-  return response.json();
+  await ensureAuthenticated();
+
+  const [compRes, matchRes, invRes, teamRes] = await Promise.all([
+    fetchCompetitions({ page: 1, limit: 10 }, signal),
+    fetchMatchmakingPartners({}, signal),
+    fetchInvitations("all", signal),
+    fetchMyTeams(signal),
+  ]);
+
+  return {
+    compList: compRes.items || [],
+    partnerList: matchRes.partners || [],
+    invList: invRes || [],
+    teamList: teamRes || [],
+  };
 }
 
-const TEAM_MEMBERS = [
-  { id: 1, name: "Fatimah Zahra (Frontend)" },
-  { id: 2, name: "Rian Hidayat (Backend)" },
-  { id: 3, name: "Dedi Prasetyo (Data Engineer)" },
-  { id: 4, name: "Eko Susanto (SecOps)" },
-  { id: 5, name: "Maya Anggraini (QA Analyst)" },
-  { id: 6, name: "Hendri Kurniawan (DevOps)" },
-];
-
-const getAssigneeName = (userId) => {
-  const found = TEAM_MEMBERS.find((member) => member.id === Number(userId));
-  return found ? found.name : `Anggota Tim #${userId}`;
-};
-
-export default function ExternalTaskSync() {
-  // State utama untuk konsumsi API (Data, Loading, Error)
-  const [tasks, setTasks] = useState([]);
+export default function ExternalTaskSync({ onDataMutated }) {
+  // State utama untuk konsumsi API be-sobatpodium (Data, Loading, Error)
+  const [invitations, setInvitations] = useState([]);
+  const [partners, setPartners] = useState([]);
+  const [competitions, setCompetitions] = useState([]);
+  const [teams, setTeams] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  // State untuk form pengiriman task baru (POST)
-  const [taskTitle, setTaskTitle] = useState("");
-  const [selectedUserId, setSelectedUserId] = useState("1");
+  // State untuk form pengiriman Undangan / Tim Kolaborasi baru (HTTP POST ke be-sobatpodium)
+  const [postMode, setPostMode] = useState("invitation"); // "invitation" | "team"
+  const [messageOrTeamName, setMessageOrTeamName] = useState("");
+  const [selectedPartnerId, setSelectedPartnerId] = useState("");
+  const [selectedCompetitionId, setSelectedCompetitionId] = useState("");
   const [fieldError, setFieldError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [postFeedback, setPostFeedback] = useState(null);
 
   // ID unik untuk aksesibilitas relasi <label> dan <input>
   const baseId = useId();
-  const titleInputId = `${baseId}-task-title`;
-  const titleErrorId = `${baseId}-task-title-error`;
-  const assigneeSelectId = `${baseId}-task-assignee`;
+  const titleInputId = `${baseId}-collab-message`;
+  const titleErrorId = `${baseId}-collab-message-error`;
+  const partnerSelectId = `${baseId}-partner-select`;
+  const compSelectId = `${baseId}-competition-select`;
+
+  const applyFetchedData = (bundle) => {
+    if (!bundle) return;
+    setCompetitions(bundle.compList);
+    setPartners(bundle.partnerList);
+    setInvitations(bundle.invList);
+    setTeams(bundle.teamList);
+
+    if (bundle.partnerList.length > 0) {
+      setSelectedPartnerId((prev) => prev || String(bundle.partnerList[0].id));
+    }
+    if (bundle.compList.length > 0) {
+      setSelectedCompetitionId((prev) => prev || String(bundle.compList[0].id));
+    }
+  };
 
   // Fungsi pemuatan ulang data (dipanggil pada tombol "Coba Lagi", "Muat Ulang", atau "Uji Error")
   const fetchExternalTasks = async (simulateFailure = false) => {
@@ -57,12 +82,12 @@ export default function ExternalTaskSync() {
     setError(null);
 
     try {
-      const data = await requestExternalTasks(simulateFailure);
-      setTasks(data);
+      const bundle = await requestSobatPodiumData(simulateFailure);
+      applyFetchedData(bundle);
     } catch (err) {
       setError(
         err.message ||
-          "Tidak dapat terhubung ke server API. Periksa koneksi internet Anda."
+          `Tidak dapat terhubung ke server be-sobatpodium (${API_BASE_URL}). Pastikan backend berjalan di port 3000.`
       );
     } finally {
       setIsLoading(false);
@@ -73,16 +98,16 @@ export default function ExternalTaskSync() {
   useEffect(() => {
     const controller = new AbortController();
 
-    requestExternalTasks(false, controller.signal)
-      .then((data) => {
-        setTasks(data);
+    requestSobatPodiumData(false, controller.signal)
+      .then((bundle) => {
+        applyFetchedData(bundle);
         setError(null);
       })
       .catch((err) => {
         if (err.name === "AbortError") return;
         setError(
           err.message ||
-            "Tidak dapat terhubung ke server API. Periksa koneksi internet Anda."
+            `Tidak dapat terhubung ke server be-sobatpodium (${API_BASE_URL}).`
         );
       })
       .finally(() => {
@@ -96,86 +121,110 @@ export default function ExternalTaskSync() {
 
   // Validasi input pada event blur (menghindari pesan error prematur saat masih mengetik)
   const handleTitleBlur = () => {
-    if (taskTitle.length > 0 && taskTitle.trim().length < 4) {
-      setFieldError("Judul task minimal terdiri dari 4 karakter.");
+    if (messageOrTeamName.length > 0 && messageOrTeamName.trim().length < 4) {
+      setFieldError(
+        postMode === "invitation"
+          ? "Pesan ajakan kolaborasi minimal terdiri dari 4 karakter."
+          : "Nama tim minimal terdiri dari 4 karakter."
+      );
     }
   };
 
-  // Fungsi pengiriman data baru ke API menggunakan metode POST
-  const handleCreateTask = async (e) => {
+  // Fungsi pengiriman data baru ke API be-sobatpodium menggunakan metode POST
+  const handleCreateCollaboration = async (e) => {
     e.preventDefault();
     setPostFeedback(null);
 
-    const trimmedTitle = taskTitle.trim();
-    if (!trimmedTitle) {
-      setFieldError("Judul task wajib diisi sebelum dikirim ke API.");
+    const trimmedText = messageOrTeamName.trim();
+    if (!trimmedText) {
+      setFieldError(
+        postMode === "invitation"
+          ? "Pesan ajakan kolaborasi wajib diisi sebelum dikirim ke API."
+          : "Nama tim baru wajib diisi sebelum dikirim ke API."
+      );
       return;
     }
-    if (trimmedTitle.length < 4) {
-      setFieldError("Judul task minimal terdiri dari 4 karakter.");
+    if (trimmedText.length < 4) {
+      setFieldError("Input minimal terdiri dari 4 karakter.");
       return;
     }
 
     setIsSubmitting(true);
 
     try {
-      const response = await fetch(API_URL, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json; charset=UTF-8",
-        },
-        body: JSON.stringify({
-          title: trimmedTitle,
-          completed: false,
-          userId: Number(selectedUserId),
-        }),
-      });
+      if (postMode === "invitation") {
+        const createdInv = await sendInvitation({
+          receiver_id: Number(selectedPartnerId),
+          competition_id: Number(selectedCompetitionId),
+          message: trimmedText,
+        });
 
-      if (!response.ok) {
-        throw new Error(
-          `Gagal mengirim task baru ke server (Status HTTP ${response.status}).`
-        );
+        const bundle = await requestSobatPodiumData(false);
+        applyFetchedData(bundle);
+        setMessageOrTeamName("");
+        setFieldError("");
+        setPostFeedback({
+          type: "success",
+          message: `Undangan kolaborasi ke ${
+            createdInv?.receiver_name || "Partner"
+          } untuk "${
+            createdInv?.competition_title || "Kompetisi"
+          }" berhasil dikirim via POST /api/v1/invitations (ID #${createdInv?.id}).`,
+        });
+      } else {
+        const createdTeam = await createTeam({
+          name: trimmedText,
+          competition_id: Number(selectedCompetitionId),
+          description: `Tim kolaborasi GEMILANG x Sobat Podium`,
+        });
+
+        const bundle = await requestSobatPodiumData(false);
+        applyFetchedData(bundle);
+        setMessageOrTeamName("");
+        setFieldError("");
+        setPostFeedback({
+          type: "success",
+          message: `Tim "${createdTeam?.name}" berhasil dibuat via POST /api/v1/teams (ID #${createdTeam?.id}).`,
+        });
       }
 
-      const createdTask = await response.json();
-
-      // Pastikan key tetap unik apabila mock API selalu mengembalikan id: 201
-      const hasDuplicateId = tasks.some((item) => item.id === createdTask.id);
-      const normalizedTask = {
-        ...createdTask,
-        id: hasDuplicateId ? Date.now() : createdTask.id,
-      };
-
-      setTasks((prevTasks) => [normalizedTask, ...prevTasks]);
-      setTaskTitle("");
-      setFieldError("");
-      setPostFeedback({
-        type: "success",
-        message: `Task "${normalizedTask.title}" berhasil dikirim via HTTP POST (ID #${normalizedTask.id}).`,
-      });
+      if (onDataMutated) onDataMutated();
     } catch (err) {
       setPostFeedback({
         type: "error",
         message:
-          err.message || "Terjadi kendala jaringan saat mengirim data task.",
+          err.message || "Terjadi kendala saat mengirim data ke API be-sobatpodium.",
       });
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  // Toggle status lokal untuk simulasi review cepat pada item API
-  const handleToggleTaskStatus = (taskId) => {
-    setTasks((prev) =>
-      prev.map((item) =>
-        item.id === taskId ? { ...item, completed: !item.completed } : item
-      )
-    );
+  // Respon undangan kolaborasi (PATCH /api/v1/invitations/:id/respond)
+  const handleRespondInvitation = async (invitationId, status) => {
+    try {
+      const res = await respondToInvitation(invitationId, status);
+      const bundle = await requestSobatPodiumData(false);
+      applyFetchedData(bundle);
+      setPostFeedback({
+        type: "success",
+        message:
+          status === "accepted"
+            ? `Undangan #${invitationId} diterima! Tim #${res?.team_id} otomatis dibentuk/diperbarui.`
+            : `Undangan #${invitationId} telah ditolak.`,
+      });
+      if (onDataMutated) onDataMutated();
+    } catch (err) {
+      setPostFeedback({
+        type: "error",
+        message: err.message || "Gagal merespon undangan.",
+      });
+    }
   };
 
   return (
     <section className="p-space-lg rounded-xl bg-surface shadow-sm flex flex-col gap-space-lg">
-      {/* Header Panel Sinkronisasi API */}
+      {/* Header Panel Sinkronisasi API be-sobatpodium */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-space-md pb-space-md border-b border-border/60">
         <div className="flex items-start sm:items-center gap-space-sm">
           <div className="p-2 rounded-lg bg-surface-container-low text-primary-container shrink-0">
@@ -189,20 +238,22 @@ export default function ExternalTaskSync() {
           <div>
             <div className="flex items-center gap-space-xs flex-wrap">
               <h2 className="font-title-md text-title-md font-bold text-on-surface">
-                Sinkronisasi Backlog Task Eksternal (REST API)
+                Sinkronisasi Matchmaking, Tim &amp; Undangan (API be-sobatpodium)
               </h2>
               {!isLoading && !error && (
                 <span className="px-2 py-0.5 rounded-full bg-surface-container-low text-status-done font-label-sm text-label-sm font-semibold flex items-center gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-status-done"></span>
-                  GET /todos • {tasks.length} Item
+                  GET /api/v1 • {partners.length} Partner • {teams.length} Tim •{" "}
+                  {invitations.length} Undangan
                 </span>
               )}
             </div>
             <p className="font-label-sm text-label-sm text-secondary mt-0.5">
-              Integrasi langsung dengan endpoint publik JSONPlaceholder menggunakan{" "}
+              Terhubung langsung ke REST API{" "}
               <code className="px-1 py-0.5 rounded bg-surface-container-low text-on-surface">
-                fetch()
-              </code>
+                {API_BASE_URL}
+              </code>{" "}
+              (PostgreSQL Neon &amp; Rule-Based Matchmaking)
             </p>
           </div>
         </div>
@@ -243,53 +294,100 @@ export default function ExternalTaskSync() {
         </div>
       </div>
 
-      {/* Interaksi Form POST: Tambah Task Baru ke API */}
+      {/* Interaksi Form POST: Kirim Undangan Kolaborasi atau Buat Tim Baru ke API be-sobatpodium */}
       <form
         method="POST"
-        action={API_URL}
-        onSubmit={handleCreateTask}
+        action={`${API_BASE_URL}/${postMode === "invitation" ? "invitations" : "teams"}`}
+        onSubmit={handleCreateCollaboration}
         noValidate
         className="p-space-md rounded-xl bg-surface-container-low/60 border border-border/70 flex flex-col gap-space-sm"
       >
         <div className="flex items-center justify-between flex-wrap gap-space-xs">
-          <span className="font-title-sm text-title-sm font-semibold text-on-surface flex items-center gap-1.5">
-            <span
-              className="material-symbols-outlined text-base text-primary-container"
-              aria-hidden="true"
-            >
-              send
+          <div className="flex items-center gap-space-sm flex-wrap">
+            <span className="font-title-sm text-title-sm font-semibold text-on-surface flex items-center gap-1.5">
+              <span
+                className="material-symbols-outlined text-base text-primary-container"
+                aria-hidden="true"
+              >
+                send
+              </span>
+              Kirim Data Kolaborasi ke Server API (HTTP POST)
             </span>
-            Tambah Task Baru ke Server API (HTTP POST)
-          </span>
+
+            {/* Pilihan Mode Aksi POST (2 opsi -> Radio buttons sesuai panduan Forms < 6 opsi) */}
+            <fieldset className="flex items-center gap-2 bg-surface px-2.5 py-1 rounded-lg border border-border">
+              <legend className="sr-only">Pilih jenis aksi HTTP POST</legend>
+              <label className="flex items-center gap-1 font-label-sm text-label-sm text-on-surface cursor-pointer">
+                <input
+                  type="radio"
+                  name="postMode"
+                  value="invitation"
+                  checked={postMode === "invitation"}
+                  onChange={() => {
+                    setPostMode("invitation");
+                    setFieldError("");
+                  }}
+                  className="accent-primary-container"
+                />
+                <span>Undang Partner (/invitations)</span>
+              </label>
+              <label className="flex items-center gap-1 font-label-sm text-label-sm text-on-surface cursor-pointer">
+                <input
+                  type="radio"
+                  name="postMode"
+                  value="team"
+                  checked={postMode === "team"}
+                  onChange={() => {
+                    setPostMode("team");
+                    setFieldError("");
+                  }}
+                  className="accent-primary-container"
+                />
+                <span>Buat Tim Baru (/teams)</span>
+              </label>
+            </fieldset>
+          </div>
+
           <span className="font-label-sm text-label-sm text-secondary">
-            POST https://jsonplaceholder.typicode.com/todos
+            POST {API_BASE_URL}/{postMode === "invitation" ? "invitations" : "teams"}
           </span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-space-sm items-start">
-          {/* Input Judul Task */}
-          <div className="md:col-span-6 flex flex-col gap-1">
+          {/* Input Pesan Undangan / Nama Tim */}
+          <div
+            className={`${
+              postMode === "invitation" ? "md:col-span-5" : "md:col-span-6"
+            } flex flex-col gap-1`}
+          >
             <label
               htmlFor={titleInputId}
               className="font-label-md text-label-md text-on-surface"
             >
-              Judul Task Pekerjaan <span className="text-priority-urgent">*</span>
+              {postMode === "invitation"
+                ? "Pesan Undangan Kolaborasi"
+                : "Nama Tim Kompetisi Baru"}{" "}
+              <span className="text-priority-urgent">*</span>
             </label>
             <input
               id={titleInputId}
-              name="title"
+              name={postMode === "invitation" ? "message" : "name"}
               type="text"
               required
               minLength={4}
-              value={taskTitle}
+              value={messageOrTeamName}
               onChange={(e) => {
-                setTaskTitle(e.target.value);
+                setMessageOrTeamName(e.target.value);
                 if (fieldError) setFieldError("");
               }}
               onBlur={handleTitleBlur}
               aria-invalid={fieldError ? "true" : "false"}
               aria-describedby={fieldError ? titleErrorId : undefined}
-              placeholder="Contoh: Integrasi endpoint autentikasi JWT NestJS"
+              placeholder={
+                postMode === "invitation"
+                  ? "Contoh: Yuk kolaborasi satu tim di GEMASTIK XIX!"
+                  : "Contoh: Tim Garuda Nusantara UI-ITB"
+              }
               className={`w-full px-space-sm py-2 rounded-lg bg-surface border font-body-md text-body-md text-on-surface placeholder-secondary focus:outline-none focus:ring-2 focus:ring-primary-container transition-all ${
                 fieldError ? "border-priority-urgent" : "border-border"
               }`}
@@ -311,24 +409,53 @@ export default function ExternalTaskSync() {
             )}
           </div>
 
-          {/* Pilihan Anggota Tim (6 opsi -> menggunakan <select>) */}
-          <div className="md:col-span-4 flex flex-col gap-1">
+          {/* Pilihan Calon Partner (hanya tampil saat mode invitation) */}
+          {postMode === "invitation" && (
+            <div className="md:col-span-3 flex flex-col gap-1">
+              <label
+                htmlFor={partnerSelectId}
+                className="font-label-md text-label-md text-on-surface"
+              >
+                Calon Partner (Matchmaking)
+              </label>
+              <select
+                id={partnerSelectId}
+                name="receiver_id"
+                value={selectedPartnerId}
+                onChange={(e) => setSelectedPartnerId(e.target.value)}
+                className="w-full px-space-sm py-2 rounded-lg bg-surface border border-border font-body-md text-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary-container transition-all"
+              >
+                {partners.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.full_name} ({p.match_score}% Match • {p.institution})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* Pilihan Kompetisi Tujuan */}
+          <div
+            className={`${
+              postMode === "invitation" ? "md:col-span-2" : "md:col-span-4"
+            } flex flex-col gap-1`}
+          >
             <label
-              htmlFor={assigneeSelectId}
+              htmlFor={compSelectId}
               className="font-label-md text-label-md text-on-surface"
             >
-              Ditugaskan Kepada (PIC)
+              Target Kompetisi
             </label>
             <select
-              id={assigneeSelectId}
-              name="userId"
-              value={selectedUserId}
-              onChange={(e) => setSelectedUserId(e.target.value)}
+              id={compSelectId}
+              name="competition_id"
+              value={selectedCompetitionId}
+              onChange={(e) => setSelectedCompetitionId(e.target.value)}
               className="w-full px-space-sm py-2 rounded-lg bg-surface border border-border font-body-md text-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary-container transition-all"
             >
-              {TEAM_MEMBERS.map((member) => (
-                <option key={member.id} value={member.id}>
-                  {member.name}
+              {competitions.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.title}
                 </option>
               ))}
             </select>
@@ -358,6 +485,7 @@ export default function ExternalTaskSync() {
         {postFeedback && (
           <div
             role={postFeedback.type === "error" ? "alert" : "status"}
+            aria-live="polite"
             className={`mt-1 px-space-sm py-2 rounded-lg font-body-sm text-body-sm flex items-center justify-between gap-space-sm ${
               postFeedback.type === "error"
                 ? "bg-error-container text-on-error-container"
@@ -404,19 +532,21 @@ export default function ExternalTaskSync() {
             >
               sync
             </span>
-            <span>Sedang memuat daftar task dari server eksternal...</span>
+            <span>
+              Sedang memuat data matchmaking, tim, dan undangan dari be-sobatpodium...
+            </span>
           </div>
 
           {/* Skeleton Cards sesuai bentuk konten */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-space-sm">
-            {[1, 2, 3, 4, 5, 6].map((placeholderId) => (
+            {[1, 2, 3, 4].map((placeholderId) => (
               <div
                 key={placeholderId}
                 className="p-space-md rounded-xl border border-border bg-surface-container-low/40 animate-pulse flex flex-col gap-space-xs"
               >
                 <div className="flex items-center justify-between">
-                  <div className="h-4 w-20 bg-surface-container-high rounded"></div>
-                  <div className="h-5 w-24 bg-surface-container-high rounded-full"></div>
+                  <div className="h-4 w-24 bg-surface-container-high rounded"></div>
+                  <div className="h-5 w-28 bg-surface-container-high rounded-full"></div>
                 </div>
                 <div className="h-4 w-4/5 bg-surface-container-high rounded mt-1"></div>
                 <div className="h-3 w-1/2 bg-surface-container rounded mt-1"></div>
@@ -439,7 +569,7 @@ export default function ExternalTaskSync() {
           </div>
           <div className="flex flex-col gap-1 max-w-md">
             <h3 className="font-title-md text-title-md font-bold text-on-surface">
-              Gagal Memuat Data Backlog API
+              Gagal Memuat Data API be-sobatpodium
             </h3>
             <p className="font-body-sm text-body-sm text-on-surface-variant">
               {error}
@@ -461,71 +591,244 @@ export default function ExternalTaskSync() {
           </button>
         </div>
       ) : (
-        <ul
-          role="list"
-          className="grid grid-cols-1 md:grid-cols-2 gap-space-sm list-none p-0 m-0"
-        >
-          {tasks.map((task) => {
-            const isDone = Boolean(task.completed);
-            return (
-              <li
-                key={task.id}
-                className="p-space-md rounded-xl border border-border bg-background/60 hover:bg-surface-container-low/50 transition-colors flex flex-col justify-between gap-space-sm"
-              >
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between gap-space-xs">
-                    <span className="font-label-sm text-label-sm font-semibold text-primary-container bg-primary-container/10 px-2 py-0.5 rounded">
-                      #TK-{task.id}
-                    </span>
+        <div className="flex flex-col gap-space-md">
+          {/* Sub-section 1: Rekomendasi Partner Matchmaking (GET /api/v1/matchmaking/partners) */}
+          <div className="flex flex-col gap-space-xs">
+            <div className="flex items-center justify-between">
+              <h3 className="font-title-sm text-title-sm font-bold text-on-surface flex items-center gap-1.5">
+                <span
+                  className="material-symbols-outlined text-base text-primary-container"
+                  aria-hidden="true"
+                >
+                  group_add
+                </span>
+                Rekomendasi Partner Kolaborasi (GET /api/v1/matchmaking/partners)
+              </h3>
+              <span className="font-label-sm text-label-sm text-secondary">
+                Diurutkan berdasarkan Match Score tertinggi (0–100)
+              </span>
+            </div>
 
-                    <button
-                      type="button"
-                      aria-pressed={isDone}
-                      onClick={() => handleToggleTaskStatus(task.id)}
-                      className={`px-2.5 py-1 rounded-full font-label-sm text-label-sm font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
-                        isDone
-                          ? "bg-status-done/15 text-status-done"
-                          : "bg-surface-container-high text-status-in-progress"
-                      }`}
-                    >
+            <ul
+              role="list"
+              className="grid grid-cols-1 md:grid-cols-3 gap-space-sm list-none p-0 m-0"
+            >
+              {partners.map((partner) => (
+                <li
+                  key={partner.id}
+                  className="p-space-md rounded-xl border border-border bg-background/60 hover:bg-surface-container-low/50 transition-colors flex flex-col justify-between gap-space-sm"
+                >
+                  <div className="flex flex-col gap-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <img
+                          loading="lazy"
+                          decoding="async"
+                          src={
+                            partner.avatar_url ||
+                            `https://ui-avatars.com/api/?name=${encodeURIComponent(
+                              partner.full_name
+                            )}&background=2563EB&color=fff`
+                          }
+                          alt={partner.full_name}
+                          className="w-9 h-9 rounded-full object-cover shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <p className="font-title-sm text-title-sm font-bold text-on-surface truncate">
+                            {partner.full_name}
+                          </p>
+                          <p className="font-label-sm text-label-sm text-secondary truncate">
+                            {partner.institution} • {partner.major}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full bg-status-done/15 text-status-done font-label-sm text-label-sm font-bold shrink-0">
+                        {partner.match_score}% Match
+                      </span>
+                    </div>
+
+                    <p className="font-body-sm text-body-sm text-on-surface-variant line-clamp-2">
+                      {partner.bio}
+                    </p>
+
+                    <div className="flex flex-wrap gap-1">
+                      {(partner.skills || []).map((skill) => (
+                        <span
+                          key={skill.id}
+                          className="px-2 py-0.5 rounded bg-primary-container/10 text-primary-container font-label-sm text-[11px] font-medium"
+                        >
+                          {skill.name}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="pt-space-xs border-t border-border/60 flex items-center justify-between font-label-sm text-label-sm text-secondary">
+                    <span className="flex items-center gap-1">
                       <span
                         className="material-symbols-outlined text-xs"
                         aria-hidden="true"
                       >
-                        {isDone ? "check_circle" : "pending"}
+                        location_on
                       </span>
-                      <span>{isDone ? "Done" : "In Progress"}</span>
-                      <span className="sr-only"> untuk task #{task.id}</span>
+                      {partner.location_name || "Indonesia"}
+                      {partner.distance_km !== null &&
+                      partner.distance_km !== undefined
+                        ? ` (${partner.distance_km} km)`
+                        : ""}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPostMode("invitation");
+                        setSelectedPartnerId(String(partner.id));
+                        setMessageOrTeamName(
+                          `Halo ${partner.full_name.split(" ")[0]}, yuk kolaborasi satu tim!`
+                        );
+                      }}
+                      className="text-primary-container hover:underline font-semibold cursor-pointer"
+                    >
+                      Pilih Partner →
                     </button>
                   </div>
+                </li>
+              ))}
+            </ul>
+          </div>
 
-                  <p
-                    className={`font-title-sm text-title-sm font-semibold leading-snug ${
-                      isDone
-                        ? "line-through text-secondary"
-                        : "text-on-surface"
-                    }`}
+          {/* Sub-section 2: Daftar Tim & Undangan Kolaborasi Aktif */}
+          <div className="flex flex-col gap-space-xs pt-space-sm border-t border-border/50">
+            <h3 className="font-title-sm text-title-sm font-bold text-on-surface flex items-center gap-1.5">
+              <span
+                className="material-symbols-outlined text-base text-primary-container"
+                aria-hidden="true"
+              >
+                diversity_3
+              </span>
+              Daftar Tim &amp; Riwayat Undangan Kolaborasi (/api/v1/teams &amp; /api/v1/invitations)
+            </h3>
+
+            {invitations.length === 0 && teams.length === 0 ? (
+              <div className="p-space-md rounded-xl border border-dashed border-border text-center text-secondary font-body-sm text-body-sm">
+                Belum ada undangan atau tim kolaborasi aktif. Gunakan form HTTP POST di atas untuk mengirim ajakan partner atau membuat tim baru!
+              </div>
+            ) : (
+              <ul
+                role="list"
+                className="grid grid-cols-1 md:grid-cols-2 gap-space-sm list-none p-0 m-0"
+              >
+                {teams.map((team) => (
+                  <li
+                    key={`team-${team.id}`}
+                    className="p-space-md rounded-xl border border-border bg-background/60 flex flex-col justify-between gap-space-sm"
                   >
-                    {task.title}
-                  </p>
-                </div>
+                    <div className="flex flex-col gap-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-label-sm text-label-sm font-semibold text-primary-container bg-primary-container/10 px-2 py-0.5 rounded">
+                          TIM #{team.id} • {team.competition_category}
+                        </span>
+                        <span className="px-2.5 py-0.5 rounded-full bg-status-done/15 text-status-done font-label-sm text-label-sm font-semibold">
+                          Status: {team.status.toUpperCase()} ({team.member_count}/
+                          {team.max_team_members} Anggota)
+                        </span>
+                      </div>
+                      <p className="font-title-sm text-title-sm font-bold text-on-surface mt-1">
+                        {team.name}
+                      </p>
+                      <p className="font-body-sm text-body-sm text-secondary">
+                        Kompetisi: {team.competition_title} • Tenggat:{" "}
+                        {formatIndonesianDate(team.competition_deadline)}
+                      </p>
+                    </div>
+                    <div className="pt-space-xs border-t border-border/60 flex items-center justify-between font-label-sm text-label-sm text-secondary">
+                      <span>
+                        Anggota:{" "}
+                        {(team.members || []).map((m) => m.full_name).join(", ")}
+                      </span>
+                      <span>GET /teams/my</span>
+                    </div>
+                  </li>
+                ))}
 
-                <div className="pt-space-xs border-t border-border/60 flex items-center justify-between font-label-sm text-label-sm text-secondary">
-                  <span className="flex items-center gap-1">
-                    <span
-                      className="material-symbols-outlined text-xs"
-                      aria-hidden="true"
+                {invitations.map((inv) => {
+                  const isAccepted = inv.status === "accepted";
+                  const isPending = inv.status === "pending";
+                  return (
+                    <li
+                      key={`inv-${inv.id}`}
+                      className="p-space-md rounded-xl border border-border bg-background/60 flex flex-col justify-between gap-space-sm"
                     >
-                      person
-                    </span>
-                    {getAssigneeName(task.userId)}
-                  </span>
-                  <span>API Sync</span>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex items-center justify-between gap-space-xs">
+                          <span className="font-label-sm text-label-sm font-semibold text-primary-container bg-primary-container/10 px-2 py-0.5 rounded">
+                            #INV-{inv.id} • {inv.competition?.category || "Lomba"}
+                          </span>
+
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full font-label-sm text-label-sm font-semibold flex items-center gap-1 ${
+                              isAccepted
+                                ? "bg-status-done/15 text-status-done"
+                                : isPending
+                                ? "bg-surface-container-high text-status-in-progress"
+                                : "bg-error-container text-on-error-container"
+                            }`}
+                          >
+                            <span
+                              className="material-symbols-outlined text-xs"
+                              aria-hidden="true"
+                            >
+                              {isAccepted
+                                ? "check_circle"
+                                : isPending
+                                ? "schedule"
+                                : "cancel"}
+                            </span>
+                            <span>{inv.status.toUpperCase()}</span>
+                          </span>
+                        </div>
+
+                        <p className="font-title-sm text-title-sm font-semibold text-on-surface">
+                          {inv.competition?.title}
+                        </p>
+                        <p className="font-body-sm text-body-sm text-secondary italic">
+                          &ldquo;{inv.message || "Ajakan kolaborasi tim"}&rdquo;
+                        </p>
+                      </div>
+
+                      <div className="pt-space-xs border-t border-border/60 flex items-center justify-between font-label-sm text-label-sm text-secondary flex-wrap gap-2">
+                        <span>
+                          {inv.sender?.full_name} → {inv.receiver?.full_name}
+                        </span>
+                        {isPending && (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleRespondInvitation(inv.id, "accepted")
+                              }
+                              className="px-2 py-0.5 rounded bg-status-done text-white font-semibold hover:opacity-90 cursor-pointer"
+                            >
+                              Terima
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleRespondInvitation(inv.id, "rejected")
+                              }
+                              className="px-2 py-0.5 rounded bg-error-container text-on-error-container font-semibold hover:opacity-90 cursor-pointer"
+                            >
+                              Tolak
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </div>
       )}
     </section>
   );

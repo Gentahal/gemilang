@@ -1,10 +1,20 @@
-export default function Sidebar({ activeNav = "dashboard", onNavChange }) {
+export default function Sidebar({
+  activeNav = "dashboard",
+  onNavChange,
+  unreadCount = 0,
+  institutionName = "Biro Teknologi & Sobat Podium",
+}) {
   const navItems = [
     { id: "dashboard", label: "Dashboard", icon: "dashboard" },
-    { id: "projects", label: "Projects", icon: "folder_open" },
-    { id: "kanban-board", label: "Kanban Board", icon: "view_kanban" },
-    { id: "notifications", label: "Notifications", icon: "notifications", badge: 3 },
-    { id: "user-management", label: "User Management", icon: "group" },
+    { id: "projects", label: "Projects & Lomba", icon: "folder_open" },
+    { id: "kanban-board", label: "Matchmaking & Tim", icon: "view_kanban" },
+    {
+      id: "notifications",
+      label: "Notifications",
+      icon: "notifications",
+      badge: unreadCount > 0 ? unreadCount : undefined,
+    },
+    { id: "user-management", label: "Profil & Akun JWT", icon: "group" },
   ];
 
   return (
@@ -15,7 +25,11 @@ export default function Sidebar({ activeNav = "dashboard", onNavChange }) {
           <img
             alt="GEMILANG Logo"
             className="h-9 w-9 object-cover rounded-md shadow-sm"
-            src="/images/logo/logo.jpeg"
+            src="/images/logo/logo-96.jpeg"
+            width={36}
+            height={36}
+            fetchPriority="high"
+            decoding="async"
           />
           <div className="flex flex-col">
             <span className="font-headline-md text-headline-md font-bold tracking-tight text-on-surface">
@@ -30,11 +44,14 @@ export default function Sidebar({ activeNav = "dashboard", onNavChange }) {
         {/* Agency Unit Badge */}
         <div className="px-space-md py-space-sm">
           <div className="px-space-sm py-space-xs rounded bg-surface-container-low flex items-center gap-space-xs">
-            <span className="material-symbols-outlined text-sm text-secondary">
+            <span
+              className="material-symbols-outlined text-sm text-secondary"
+              aria-hidden="true"
+            >
               domain
             </span>
             <span className="font-label-sm text-label-sm text-on-surface-variant truncate">
-              Biro Teknologi & Operasional
+              {institutionName}
             </span>
           </div>
         </div>
@@ -48,7 +65,7 @@ export default function Sidebar({ activeNav = "dashboard", onNavChange }) {
                 key={item.id}
                 type="button"
                 onClick={() => onNavChange && onNavChange(item.id)}
-                className={`flex items-center justify-between px-space-md py-space-sm rounded-lg transition-all group text-left ${
+                className={`flex items-center justify-between px-space-md py-space-sm rounded-lg transition-all group text-left cursor-pointer ${
                   isActive
                     ? "bg-primary-container text-on-primary font-title-sm shadow-sm"
                     : "text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface"
@@ -61,12 +78,13 @@ export default function Sidebar({ activeNav = "dashboard", onNavChange }) {
                         ? "text-on-primary"
                         : "text-on-surface-variant group-hover:text-on-surface"
                     }`}
+                    aria-hidden="true"
                   >
                     {item.icon}
                   </span>
                   <span className="font-title-sm text-title-sm">{item.label}</span>
                 </div>
-                {item.badge && (
+                {item.badge !== undefined && (
                   <span
                     className={`px-space-xs py-0.5 rounded-full font-label-sm text-label-sm ${
                       isActive
