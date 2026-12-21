@@ -640,8 +640,8 @@ export default function ProjectWorkspace({
                         ? "Perlu Perhatian"
                         : "Berisiko Terlambat"}
                   </span>
-                  <span className="text-[11px] text-slate-400">
-                    Draf Analisis
+                  <span className="px-2 py-0.5 rounded-md bg-slate-100 text-[11px] font-medium text-slate-600">
+                    {summaryData.source === "groq" ? "Groq LLM" : "Smart Planner"}
                   </span>
                 </div>
 
