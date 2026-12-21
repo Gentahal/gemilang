@@ -209,7 +209,7 @@ export default function ProjectWorkspace({
               </p>
             )}
             <div className="flex items-center gap-3 flex-wrap mt-3 text-xs text-slate-500">
-              <span>PJ: {project.ownerId || "Tim Gemilang"}</span>
+              <span>PJ: {project.ownerName || project.ownerId || "Tim Gemilang"}</span>
               <span>·</span>
               <span
                 className={`inline-flex items-center gap-1 ${

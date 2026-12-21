@@ -223,7 +223,7 @@ export default function ProjectsView({
 
                     <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-400">
                       <span className="truncate max-w-[55%]">
-                        {project.ownerId || "Tim Gemilang"}
+                        {project.ownerName || project.ownerId || "Tim Gemilang"}
                       </span>
                       <span
                         className={`inline-flex items-center gap-1 shrink-0 ${

@@ -14,8 +14,8 @@ export default function ProjectModal({
   const [description, setDescription] = useState(project?.description || "");
   const [status, setStatus] = useState(project?.status || "Planning");
   const [deadline, setDeadline] = useState(toDateInputValue(project?.deadline));
-  const [ownerId, setOwnerId] = useState(
-    project?.ownerId || defaultOwner || ""
+  const [ownerName, setOwnerName] = useState(
+    project?.ownerName || defaultOwner || ""
   );
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -41,7 +41,7 @@ export default function ProjectModal({
         deadline: deadline
           ? new Date(`${deadline}T23:59:59.000Z`).toISOString()
           : null,
-        ownerId: ownerId.trim() || defaultOwner || "Tim Gemilang",
+        ownerName: ownerName.trim() || defaultOwner || "Tim Gemilang",
       });
       onClose?.();
     } catch (err) {
@@ -160,8 +160,8 @@ export default function ProjectModal({
           <input
             id={`${uid}-owner`}
             type="text"
-            value={ownerId}
-            onChange={(e) => setOwnerId(e.target.value)}
+            value={ownerName}
+            onChange={(e) => setOwnerName(e.target.value)}
             placeholder="Nama Project Manager atau tim"
             className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
           />

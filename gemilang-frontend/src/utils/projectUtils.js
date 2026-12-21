@@ -27,6 +27,7 @@ export function filterProjects(
       !query ||
       project.name?.toLowerCase().includes(query) ||
       project.description?.toLowerCase().includes(query) ||
+      project.ownerName?.toLowerCase().includes(query) ||
       project.ownerId?.toLowerCase().includes(query) ||
       project.category?.toLowerCase().includes(query) ||
       project.organizer?.toLowerCase().includes(query);
