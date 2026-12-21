@@ -7,6 +7,7 @@ import {
   Clock,
   Calendar,
 } from "lucide-react";
+import BrandLogo from "./ui/BrandLogo";
 
 const FEATURES = [
   {
@@ -62,20 +63,9 @@ export default function LandingPage({ onNavigate }) {
           <button
             type="button"
             onClick={() => onNavigate("/")}
-            className="flex items-center gap-2.5 cursor-pointer"
+            className="flex items-center cursor-pointer"
           >
-            <img
-              src="/images/logo/logo-96.jpeg"
-              alt="GEMILANG"
-              width={30}
-              height={30}
-              fetchPriority="high"
-              decoding="async"
-              className="w-7 h-7 rounded-lg object-cover ring-1 ring-slate-200"
-            />
-            <span className="text-[15px] font-semibold tracking-[-0.02em] text-slate-900">
-              GEMILANG
-            </span>
+            <BrandLogo />
           </button>
 
           <nav
@@ -129,9 +119,9 @@ export default function LandingPage({ onNavigate }) {
             </h1>
 
             <p className="mt-5 text-base sm:text-[17px] text-slate-500 leading-relaxed max-w-xl mx-auto">
-              GEMILANG menyatukan manajemen proyek, papan tugas, riwayat
-              aktivitas, dan asisten AI agar tim fokus menyelesaikan pekerjaan
-              tanpa distraksi.
+              GEMILANG by Gentahal menyatukan manajemen proyek, papan tugas,
+              riwayat aktivitas, dan asisten AI agar tim fokus menyelesaikan
+              pekerjaan tanpa distraksi.
             </p>
 
             <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
@@ -163,7 +153,7 @@ export default function LandingPage({ onNavigate }) {
                 <span className="w-2.5 h-2.5 rounded-full bg-slate-200" />
               </div>
               <span className="text-[11px] font-medium text-slate-400">
-                GEMILANG · Ruang Kerja Proyek
+                GEMILANG by Gentahal · Ruang Kerja Proyek
               </span>
               <span className="w-10" />
             </div>
@@ -394,15 +384,15 @@ export default function LandingPage({ onNavigate }) {
       </main>
 
       {/* Clean Minimal Footer */}
-      <footer className="border-t border-slate-200/70 bg-white">
+      <footer className="border-t border-slate-200/70 bg-white pb-24 sm:pb-8">
         <div className="max-w-5xl mx-auto px-5 sm:px-8 py-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
           <div className="flex items-center gap-2">
             <Clock className="w-3.5 h-3.5 text-slate-400" />
             <span>
-              GEMILANG · Gerbang Manajemen dan Integrasi Langkah Kerja
+              GEMILANG by Gentahal · Gerbang Manajemen dan Integrasi Langkah Kerja
             </span>
           </div>
-          <span>© 2026 GEMILANG</span>
+          <span>© 2026 GEMILANG by Gentahal</span>
         </div>
       </footer>
     </div>

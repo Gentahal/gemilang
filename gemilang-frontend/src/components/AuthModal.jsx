@@ -116,7 +116,7 @@ export default function AuthModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={currentUser ? "Profil & Akun" : "Masuk ke GEMILANG"}
+      title={currentUser ? "Profil & Akun" : "Masuk ke GEMILANG by Gentahal"}
       subtitle={
         currentUser
           ? "Kelola identitas dan peran Anda pada ruang kerja."

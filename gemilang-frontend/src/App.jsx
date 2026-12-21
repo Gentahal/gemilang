@@ -19,6 +19,7 @@ import ProjectWorkspace from "./components/ProjectWorkspace";
 import GlobalTasksView from "./components/GlobalTasksView";
 import ActivityView from "./components/ActivityView";
 import ToastStack from "./components/ui/ToastStack";
+import FloatingMusicPlayer from "./components/FloatingMusicPlayer";
 import { filterProjects } from "./utils/projectUtils";
 import {
   API_URL,
@@ -413,269 +414,262 @@ export default function App() {
     [projects, debouncedSearch]
   );
 
-  // Loading state while checking stored JWT
+  const topbarTitle = selectedProject
+    ? selectedProject.name
+    : VIEW_TITLES[activeView] || "GEMILANG by Gentahal";
+
+  let pageContent;
+
   if (!authChecked) {
-    return (
+    // Loading state while checking stored JWT
+    pageContent = (
       <div className="min-h-screen bg-[#F8F9FB] flex flex-col items-center justify-center gap-3 text-slate-500">
         <Loader2 className="w-5 h-5 animate-spin text-slate-700" />
         <span className="text-xs font-medium">Memeriksa sesi...</span>
       </div>
     );
-  }
-
-  // Public Guest Routes: Landing (/), Login (/login), Register (/register)
-  if (!currentUser) {
+  } else if (!currentUser) {
+    // Public Guest Routes: Landing (/), Login (/login), Register (/register)
     if (pathname === "/login") {
-      return (
-        <>
-          <AuthPage
-            key="login"
-            mode="login"
-            onNavigate={navigate}
-            onAuthSuccess={handleAuthSuccess}
-          />
-          <ToastStack toasts={toasts} onDismiss={dismissToast} />
-        </>
+      pageContent = (
+        <AuthPage
+          key="login"
+          mode="login"
+          onNavigate={navigate}
+          onAuthSuccess={handleAuthSuccess}
+        />
       );
-    }
-
-    if (pathname === "/register") {
-      return (
-        <>
-          <AuthPage
-            key="register"
-            mode="register"
-            onNavigate={navigate}
-            onAuthSuccess={handleAuthSuccess}
-          />
-          <ToastStack toasts={toasts} onDismiss={dismissToast} />
-        </>
+    } else if (pathname === "/register") {
+      pageContent = (
+        <AuthPage
+          key="register"
+          mode="register"
+          onNavigate={navigate}
+          onAuthSuccess={handleAuthSuccess}
+        />
       );
+    } else {
+      pageContent = <LandingPage onNavigate={navigate} />;
     }
-
-    return (
-      <>
-        <LandingPage onNavigate={navigate} />
-        <ToastStack toasts={toasts} onDismiss={dismissToast} />
-      </>
-    );
-  }
-
-  const topbarTitle = selectedProject
-    ? selectedProject.name
-    : VIEW_TITLES[activeView] || "GEMILANG";
-
-  return (
-    <div className="min-h-screen bg-[#F8F9FB] text-slate-900">
-      <Sidebar
-        activeView={activeView}
-        selectedProjectId={selectedProjectId}
-        projects={projects}
-        currentUser={currentUser}
-        isOpenMobile={mobileMenuOpen}
-        onCloseMobile={() => setMobileMenuOpen(false)}
-        onNavigate={handleNavigateView}
-        onSelectProject={handleSelectProject}
-        onOpenNewProject={() =>
-          setProjectModalState({ open: true, project: null })
-        }
-        onOpenAuth={() => setAuthModalOpen(true)}
-      />
-
-      <div className="lg:pl-60 flex flex-col min-h-screen">
-        <Topbar
-          title={topbarTitle}
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          onOpenMobileMenu={() => setMobileMenuOpen(true)}
+  } else {
+    pageContent = (
+      <div className="min-h-screen bg-[#F8F9FB] text-slate-900">
+        <Sidebar
+          activeView={activeView}
+          selectedProjectId={selectedProjectId}
+          projects={projects}
+          currentUser={currentUser}
+          isOpenMobile={mobileMenuOpen}
+          onCloseMobile={() => setMobileMenuOpen(false)}
+          onNavigate={handleNavigateView}
+          onSelectProject={handleSelectProject}
           onOpenNewProject={() =>
             setProjectModalState({ open: true, project: null })
           }
+          onOpenAuth={() => setAuthModalOpen(true)}
         />
 
-        <main className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-          {connectionError && (
-            <div
-              role="alert"
-              className="mb-6 px-4 py-3 rounded-xl bg-amber-50 border border-amber-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-            >
-              <div className="flex items-center gap-2.5 text-xs text-amber-900">
-                <WifiOff className="w-4 h-4 text-amber-700 shrink-0" />
-                <span>{connectionError}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => loadWorkspace()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-amber-200 text-xs font-medium text-amber-900 hover:bg-amber-100/60 self-start sm:self-auto cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Coba Lagi</span>
-              </button>
-            </div>
-          )}
+        <div className="lg:pl-60 flex flex-col min-h-screen">
+          <Topbar
+            title={topbarTitle}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            onOpenMobileMenu={() => setMobileMenuOpen(true)}
+            onOpenNewProject={() =>
+              setProjectModalState({ open: true, project: null })
+            }
+          />
 
-          {selectedProject ? (
-            <ProjectWorkspace
-              project={selectedProject}
-              tasks={selectedProjectTasks}
-              searchQuery={debouncedSearch}
-              onBack={() => navigate("/projects")}
-              onUpdateProjectStatus={handleUpdateProjectStatus}
-              onEditProject={(proj) =>
-                setProjectModalState({ open: true, project: proj })
+          <main className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 pb-28 sm:pb-24">
+            {connectionError && (
+              <div
+                role="alert"
+                className="mb-6 px-4 py-3 rounded-xl bg-amber-50 border border-amber-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-2.5 text-xs text-amber-900">
+                  <WifiOff className="w-4 h-4 text-amber-700 shrink-0" />
+                  <span>{connectionError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => loadWorkspace()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-amber-200 text-xs font-medium text-amber-900 hover:bg-amber-100/60 self-start sm:self-auto cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Coba Lagi</span>
+                </button>
+              </div>
+            )}
+
+            {selectedProject ? (
+              <ProjectWorkspace
+                project={selectedProject}
+                tasks={selectedProjectTasks}
+                searchQuery={debouncedSearch}
+                onBack={() => navigate("/projects")}
+                onUpdateProjectStatus={handleUpdateProjectStatus}
+                onEditProject={(proj) =>
+                  setProjectModalState({ open: true, project: proj })
+                }
+                onDeleteProject={requestDeleteProject}
+                onOpenNewTask={(defaultStatus = "To Do") =>
+                  setTaskModalState({
+                    open: true,
+                    task: null,
+                    defaultProjectId: selectedProject.id,
+                    defaultStatus,
+                  })
+                }
+                onSelectTask={(task) =>
+                  setTaskModalState({
+                    open: true,
+                    task,
+                    defaultProjectId: task.projectId,
+                    defaultStatus: task.status,
+                  })
+                }
+                onMoveTask={handleMoveTask}
+                onBulkAddTasks={handleBulkAddTasks}
+                onNotify={pushToast}
+              />
+            ) : activeView === "overview" ? (
+              <OverviewView
+                currentUser={currentUser}
+                projects={overviewProjects}
+                tasks={tasks}
+                stats={stats}
+                activities={activities}
+                isLoading={isLoading}
+                onSelectProject={handleSelectProject}
+                onNavigate={handleNavigateView}
+                onOpenNewProject={() =>
+                  setProjectModalState({ open: true, project: null })
+                }
+                onSelectTask={(task) =>
+                  setTaskModalState({
+                    open: true,
+                    task,
+                    defaultProjectId: task.projectId,
+                    defaultStatus: task.status,
+                  })
+                }
+              />
+            ) : activeView === "projects" ? (
+              <ProjectsView
+                projects={projects}
+                searchQuery={debouncedSearch}
+                isLoading={isLoading}
+                onSelectProject={handleSelectProject}
+                onOpenNewProject={() =>
+                  setProjectModalState({ open: true, project: null })
+                }
+                onEditProject={(proj) =>
+                  setProjectModalState({ open: true, project: proj })
+                }
+                onDeleteProject={requestDeleteProject}
+              />
+            ) : activeView === "tasks" ? (
+              <GlobalTasksView
+                tasks={tasks}
+                projects={projects}
+                searchQuery={debouncedSearch}
+                onMoveTask={handleMoveTask}
+                onSelectTask={(task) =>
+                  setTaskModalState({
+                    open: true,
+                    task,
+                    defaultProjectId: task.projectId,
+                    defaultStatus: task.status,
+                  })
+                }
+                onOpenNewTask={(defaultStatus = "To Do", projectId = "") =>
+                  setTaskModalState({
+                    open: true,
+                    task: null,
+                    defaultProjectId: projectId,
+                    defaultStatus,
+                  })
+                }
+              />
+            ) : (
+              <ActivityView activities={activities} projects={projects} />
+            )}
+          </main>
+        </div>
+
+        {/* Lazy-loaded Modals */}
+        {projectModalState.open && (
+          <Suspense fallback={null}>
+            <ProjectModal
+              isOpen={projectModalState.open}
+              project={projectModalState.project}
+              defaultOwner={currentUser?.name || ""}
+              onClose={() =>
+                setProjectModalState({ open: false, project: null })
               }
-              onDeleteProject={requestDeleteProject}
-              onOpenNewTask={(defaultStatus = "To Do") =>
+              onSubmit={handleSaveProject}
+            />
+          </Suspense>
+        )}
+
+        {taskModalState.open && (
+          <Suspense fallback={null}>
+            <TaskModal
+              isOpen={taskModalState.open}
+              task={taskModalState.task}
+              projects={projects}
+              defaultProjectId={taskModalState.defaultProjectId}
+              defaultStatus={taskModalState.defaultStatus}
+              workspaceUsers={workspaceUsers}
+              onClose={() =>
                 setTaskModalState({
-                  open: true,
+                  open: false,
                   task: null,
-                  defaultProjectId: selectedProject.id,
-                  defaultStatus,
+                  defaultProjectId: "",
+                  defaultStatus: "To Do",
                 })
               }
-              onSelectTask={(task) =>
-                setTaskModalState({
-                  open: true,
-                  task,
-                  defaultProjectId: task.projectId,
-                  defaultStatus: task.status,
-                })
-              }
-              onMoveTask={handleMoveTask}
-              onBulkAddTasks={handleBulkAddTasks}
+              onSubmit={handleSaveTask}
+              onRequestDelete={requestDeleteTask}
+            />
+          </Suspense>
+        )}
+
+        {authModalOpen && (
+          <Suspense fallback={null}>
+            <AuthModal
+              isOpen={authModalOpen}
+              currentUser={currentUser}
+              onClose={() => setAuthModalOpen(false)}
+              onAuthChange={handleProfileOrLogout}
               onNotify={pushToast}
             />
-          ) : activeView === "overview" ? (
-            <OverviewView
-              currentUser={currentUser}
-              projects={overviewProjects}
-              tasks={tasks}
-              stats={stats}
-              activities={activities}
-              isLoading={isLoading}
-              onSelectProject={handleSelectProject}
-              onNavigate={handleNavigateView}
-              onOpenNewProject={() =>
-                setProjectModalState({ open: true, project: null })
-              }
-              onSelectTask={(task) =>
-                setTaskModalState({
-                  open: true,
-                  task,
-                  defaultProjectId: task.projectId,
-                  defaultStatus: task.status,
-                })
+          </Suspense>
+        )}
+
+        {confirmState.open && (
+          <Suspense fallback={null}>
+            <ConfirmDialog
+              isOpen={confirmState.open}
+              title={confirmState.title}
+              description={confirmState.description}
+              isLoading={confirmState.isLoading}
+              onConfirm={confirmState.onConfirm}
+              onCancel={() =>
+                setConfirmState((s) => ({ ...s, open: false }))
               }
             />
-          ) : activeView === "projects" ? (
-            <ProjectsView
-              projects={projects}
-              searchQuery={debouncedSearch}
-              isLoading={isLoading}
-              onSelectProject={handleSelectProject}
-              onOpenNewProject={() =>
-                setProjectModalState({ open: true, project: null })
-              }
-              onEditProject={(proj) =>
-                setProjectModalState({ open: true, project: proj })
-              }
-              onDeleteProject={requestDeleteProject}
-            />
-          ) : activeView === "tasks" ? (
-            <GlobalTasksView
-              tasks={tasks}
-              projects={projects}
-              searchQuery={debouncedSearch}
-              onMoveTask={handleMoveTask}
-              onSelectTask={(task) =>
-                setTaskModalState({
-                  open: true,
-                  task,
-                  defaultProjectId: task.projectId,
-                  defaultStatus: task.status,
-                })
-              }
-              onOpenNewTask={(defaultStatus = "To Do", projectId = "") =>
-                setTaskModalState({
-                  open: true,
-                  task: null,
-                  defaultProjectId: projectId,
-                  defaultStatus,
-                })
-              }
-            />
-          ) : (
-            <ActivityView activities={activities} projects={projects} />
-          )}
-        </main>
+          </Suspense>
+        )}
       </div>
+    );
+  }
 
-      {/* Lazy-loaded Modals */}
-      {projectModalState.open && (
-        <Suspense fallback={null}>
-          <ProjectModal
-            isOpen={projectModalState.open}
-            project={projectModalState.project}
-            defaultOwner={currentUser?.name || ""}
-            onClose={() =>
-              setProjectModalState({ open: false, project: null })
-            }
-            onSubmit={handleSaveProject}
-          />
-        </Suspense>
-      )}
-
-      {taskModalState.open && (
-        <Suspense fallback={null}>
-          <TaskModal
-            isOpen={taskModalState.open}
-            task={taskModalState.task}
-            projects={projects}
-            defaultProjectId={taskModalState.defaultProjectId}
-            defaultStatus={taskModalState.defaultStatus}
-            workspaceUsers={workspaceUsers}
-            onClose={() =>
-              setTaskModalState({
-                open: false,
-                task: null,
-                defaultProjectId: "",
-                defaultStatus: "To Do",
-              })
-            }
-            onSubmit={handleSaveTask}
-            onRequestDelete={requestDeleteTask}
-          />
-        </Suspense>
-      )}
-
-      {authModalOpen && (
-        <Suspense fallback={null}>
-          <AuthModal
-            isOpen={authModalOpen}
-            currentUser={currentUser}
-            onClose={() => setAuthModalOpen(false)}
-            onAuthChange={handleProfileOrLogout}
-            onNotify={pushToast}
-          />
-        </Suspense>
-      )}
-
-      {confirmState.open && (
-        <Suspense fallback={null}>
-          <ConfirmDialog
-            isOpen={confirmState.open}
-            title={confirmState.title}
-            description={confirmState.description}
-            isLoading={confirmState.isLoading}
-            onConfirm={confirmState.onConfirm}
-            onCancel={() =>
-              setConfirmState((s) => ({ ...s, open: false }))
-            }
-          />
-        </Suspense>
-      )}
-
+  return (
+    <>
+      {pageContent}
+      <FloatingMusicPlayer />
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
-    </div>
+    </>
   );
 }

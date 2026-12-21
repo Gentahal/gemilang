@@ -1,6 +1,7 @@
 import { useState, useId } from "react";
 import { ArrowLeft, Eye, EyeOff, Loader2 } from "lucide-react";
 import { loginAccount, registerAccount } from "../services/api";
+import BrandLogo from "./ui/BrandLogo";
 
 const ROLES = ["Project Manager", "Member", "Admin"];
 
@@ -83,27 +84,20 @@ export default function AuthPage({ mode = "login", onNavigate, onAuthSuccess }) 
         <button
           type="button"
           onClick={() => onNavigate("/")}
-          className="flex items-center gap-2 cursor-pointer"
+          className="flex items-center cursor-pointer"
         >
-          <img
-            src="/images/logo/logo-96.jpeg"
-            alt="GEMILANG"
-            width={26}
-            height={26}
-            className="w-6 h-6 rounded-md object-cover ring-1 ring-slate-200"
-          />
-          <span className="text-sm font-semibold tracking-[-0.02em] text-slate-900">
-            GEMILANG
-          </span>
+          <BrandLogo size="sm" />
         </button>
       </header>
 
       {/* Centered Auth Card */}
-      <main className="flex-1 flex items-center justify-center px-5 py-10">
+      <main className="flex-1 flex items-center justify-center px-5 pt-8 pb-28 sm:pb-24">
         <div className="w-full max-w-[420px] bg-white rounded-2xl border border-slate-200/90 shadow-popover p-7 sm:p-8">
           <div className="mb-6">
             <h1 className="text-xl font-semibold tracking-[-0.02em] text-slate-900">
-              {isRegister ? "Buat akun GEMILANG" : "Masuk ke ruang kerja"}
+              {isRegister
+                ? "Buat akun GEMILANG by Gentahal"
+                : "Masuk ke GEMILANG by Gentahal"}
             </h1>
             <p className="text-sm text-slate-500 mt-1">
               {isRegister

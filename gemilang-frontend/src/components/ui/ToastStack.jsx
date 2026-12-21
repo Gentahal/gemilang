@@ -5,7 +5,7 @@ export default function ToastStack({ toasts = [], onDismiss }) {
 
   return (
     <div
-      className="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-[calc(100vw-2.5rem)]"
+      className="fixed top-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-[calc(100vw-2.5rem)]"
       aria-live="polite"
     >
       {toasts.map((toast) => {

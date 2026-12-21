@@ -8,6 +8,7 @@ import {
   Plus,
 } from "lucide-react";
 import { getInitials } from "../utils/projectUtils";
+import BrandLogo from "./ui/BrandLogo";
 
 const NAV_ITEMS = [
   { id: "overview", label: "Ringkasan", icon: LayoutGrid },
@@ -38,20 +39,9 @@ export default function Sidebar({
             onNavigate("overview");
             onCloseMobile?.();
           }}
-          className="flex items-center gap-2.5 text-left cursor-pointer"
+          className="flex items-center text-left cursor-pointer"
         >
-          <img
-            src="/images/logo/logo-96.jpeg"
-            alt="GEMILANG"
-            width={28}
-            height={28}
-            fetchPriority="high"
-            decoding="async"
-            className="w-7 h-7 rounded-lg object-cover ring-1 ring-slate-200"
-          />
-          <span className="text-[15px] font-semibold tracking-[-0.02em] text-slate-900">
-            GEMILANG
-          </span>
+          <BrandLogo size="sm" />
         </button>
 
         {isOpenMobile && (
