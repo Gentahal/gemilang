@@ -6,8 +6,11 @@ import {
   lazy,
   Suspense,
 } from "react";
-import { RefreshCw, WifiOff } from "lucide-react";
+import { RefreshCw, WifiOff, Loader2 } from "lucide-react";
 import useDebouncedValue from "./hooks/useDebouncedValue";
+import useRouter from "./hooks/useRouter";
+import LandingPage from "./components/LandingPage";
+import AuthPage from "./components/AuthPage";
 import Sidebar from "./components/Sidebar";
 import Topbar from "./components/Topbar";
 import OverviewView from "./components/OverviewView";
@@ -42,12 +45,31 @@ const TaskModal = lazy(() => import("./components/TaskModal"));
 const AuthModal = lazy(() => import("./components/AuthModal"));
 const ConfirmDialog = lazy(() => import("./components/ui/ConfirmDialog"));
 
+const PUBLIC_PATHS = new Set(["/", "/login", "/register"]);
+
 const VIEW_TITLES = {
   overview: "Ringkasan",
   projects: "Proyek",
   tasks: "Papan Tugas",
   activity: "Aktivitas",
 };
+
+function parseAuthenticatedRoute(pathname) {
+  if (pathname.startsWith("/projects/")) {
+    const id = decodeURIComponent(pathname.slice("/projects/".length));
+    if (id) return { activeView: "projects", selectedProjectId: id };
+  }
+  if (pathname === "/projects") {
+    return { activeView: "projects", selectedProjectId: null };
+  }
+  if (pathname === "/tasks") {
+    return { activeView: "tasks", selectedProjectId: null };
+  }
+  if (pathname === "/activity") {
+    return { activeView: "activity", selectedProjectId: null };
+  }
+  return { activeView: "overview", selectedProjectId: null };
+}
 
 async function fetchWorkspaceBundle(signal) {
   const [projectList, taskList, statsData, activityList, userList] =
@@ -69,18 +91,21 @@ async function fetchWorkspaceBundle(signal) {
 }
 
 export default function App() {
-  const [activeView, setActiveView] = useState("overview");
-  const [selectedProjectId, setSelectedProjectId] = useState(null);
+  const { pathname, navigate } = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const [currentUser, setCurrentUser] = useState(() =>
+    getStoredToken() ? getStoredUser() : null
+  );
+  const [authChecked, setAuthChecked] = useState(() => !getStoredToken());
 
   const [projects, setProjects] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [stats, setStats] = useState(null);
   const [activities, setActivities] = useState([]);
   const [workspaceUsers, setWorkspaceUsers] = useState([]);
-  const [currentUser, setCurrentUser] = useState(() => getStoredUser());
 
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(false);
   const [connectionError, setConnectionError] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
   const debouncedSearch = useDebouncedValue(searchQuery, 250);
@@ -129,34 +154,43 @@ export default function App() {
     setConnectionError(null);
   }, []);
 
-  const loadWorkspace = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const bundle = await fetchWorkspaceBundle();
-      applyWorkspaceBundle(bundle);
-    } catch (err) {
-      setConnectionError(
-        err.message ||
-          `Tidak dapat terhubung ke server backend (${API_URL}).`
-      );
-    } finally {
-      setIsLoading(false);
-    }
-  }, [applyWorkspaceBundle]);
-
-  // Verify existing JWT session and fetch workspace data on initial mount
+  // 1. Verify existing JWT session once on initial mount
   useEffect(() => {
+    if (!getStoredToken()) return;
     const controller = new AbortController();
-    if (getStoredToken()) {
-      fetchMe(controller.signal)
-        .then((user) => setCurrentUser(user))
-        .catch((err) => {
-          if (err.status === 401) {
-            clearSession();
-            setCurrentUser(null);
-          }
-        });
+
+    fetchMe(controller.signal)
+      .then((user) => {
+        setCurrentUser(user);
+      })
+      .catch((err) => {
+        if (err.name === "AbortError") return;
+        clearSession();
+        setCurrentUser(null);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setAuthChecked(true);
+        }
+      });
+
+    return () => controller.abort();
+  }, []);
+
+  // 2. Enforce clean route redirects once auth state is known
+  useEffect(() => {
+    if (!authChecked) return;
+    if (!currentUser && !PUBLIC_PATHS.has(pathname)) {
+      navigate("/login", { replace: true });
+    } else if (currentUser && PUBLIC_PATHS.has(pathname)) {
+      navigate("/dashboard", { replace: true });
     }
+  }, [authChecked, currentUser, pathname, navigate]);
+
+  // 3. Load workspace data only when user is authenticated
+  useEffect(() => {
+    if (!authChecked || !currentUser) return;
+    const controller = new AbortController();
 
     fetchWorkspaceBundle(controller.signal)
       .then((bundle) => applyWorkspaceBundle(bundle))
@@ -174,36 +208,74 @@ export default function App() {
       });
 
     return () => controller.abort();
+  }, [authChecked, currentUser, applyWorkspaceBundle]);
+
+  const loadWorkspace = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const bundle = await fetchWorkspaceBundle();
+      applyWorkspaceBundle(bundle);
+    } catch (err) {
+      setConnectionError(
+        err.message ||
+          `Tidak dapat terhubung ke server backend (${API_URL}).`
+      );
+    } finally {
+      setIsLoading(false);
+    }
   }, [applyWorkspaceBundle]);
 
   const refreshQuietly = useCallback(async () => {
     try {
-      const [projectList, taskList, statsData, activityList] =
-        await Promise.all([
-          fetchProjects(),
-          fetchTasks(),
-          fetchProjectStats(),
-          fetchActivities({ limit: 40 }),
-        ]);
-      setProjects(Array.isArray(projectList) ? projectList : []);
-      setTasks(Array.isArray(taskList) ? taskList : []);
-      setStats(statsData || null);
-      setActivities(Array.isArray(activityList) ? activityList : []);
-      setConnectionError(null);
+      const bundle = await fetchWorkspaceBundle();
+      applyWorkspaceBundle(bundle);
     } catch {
-      // Keep current view state
+      // Keep current state
     }
-  }, []);
+  }, [applyWorkspaceBundle]);
 
-  // Navigation
-  const handleNavigate = (viewId) => {
-    setSelectedProjectId(null);
-    setActiveView(viewId);
+  const { activeView, selectedProjectId } = useMemo(
+    () => parseAuthenticatedRoute(pathname),
+    [pathname]
+  );
+
+  // Navigation inside authenticated workspace
+  const handleNavigateView = (viewId) => {
+    const map = {
+      overview: "/dashboard",
+      projects: "/projects",
+      tasks: "/tasks",
+      activity: "/activity",
+    };
+    navigate(map[viewId] || "/dashboard");
   };
 
   const handleSelectProject = (projectId) => {
-    setSelectedProjectId(projectId);
-    setActiveView("projects");
+    navigate(`/projects/${encodeURIComponent(projectId)}`);
+  };
+
+  const handleAuthSuccess = (user) => {
+    setIsLoading(true);
+    setCurrentUser(user);
+    setAuthChecked(true);
+    navigate("/dashboard", { replace: true });
+    pushToast(`Selamat datang, ${user.name}.`, "success");
+  };
+
+  const handleProfileOrLogout = (user) => {
+    if (!user) {
+      setCurrentUser(null);
+      setProjects([]);
+      setTasks([]);
+      setStats(null);
+      setActivities([]);
+      setConnectionError(null);
+      setAuthModalOpen(false);
+      navigate("/", { replace: true });
+      return;
+    }
+    setCurrentUser(user);
+    refreshQuietly();
   };
 
   // Project CRUD
@@ -218,8 +290,7 @@ export default function App() {
     } else {
       const created = await createProject(payload);
       setProjects((prev) => [created, ...prev]);
-      setSelectedProjectId(created.id);
-      setActiveView("projects");
+      navigate(`/projects/${encodeURIComponent(created.id)}`);
       pushToast(`Proyek "${created.name}" berhasil dibuat.`);
     }
     await refreshQuietly();
@@ -252,7 +323,7 @@ export default function App() {
         try {
           await deleteProject(project.id);
           if (selectedProjectId === project.id) {
-            setSelectedProjectId(null);
+            navigate("/projects", { replace: true });
           }
           pushToast(`Proyek "${project.name}" dihapus.`);
           setConfirmState((s) => ({ ...s, open: false, isLoading: false }));
@@ -284,10 +355,9 @@ export default function App() {
   const handleMoveTask = async (task, nextStatus) => {
     if (task.status === nextStatus) return;
     const prevTasks = tasks;
-    const nextTasks = tasks.map((t) =>
-      t.id === task.id ? { ...t, status: nextStatus } : t
+    setTasks((prev) =>
+      prev.map((t) => (t.id === task.id ? { ...t, status: nextStatus } : t))
     );
-    setTasks(nextTasks);
 
     try {
       await updateTask(task.id, { status: nextStatus });
@@ -327,7 +397,7 @@ export default function App() {
     });
   };
 
-  // Derived view data
+  // Derived data for authenticated views
   const selectedProject = useMemo(
     () => projects.find((p) => p.id === selectedProjectId) || null,
     [projects, selectedProjectId]
@@ -343,6 +413,54 @@ export default function App() {
     [projects, debouncedSearch]
   );
 
+  // Loading state while checking stored JWT
+  if (!authChecked) {
+    return (
+      <div className="min-h-screen bg-[#F8F9FB] flex flex-col items-center justify-center gap-3 text-slate-500">
+        <Loader2 className="w-5 h-5 animate-spin text-slate-700" />
+        <span className="text-xs font-medium">Memeriksa sesi...</span>
+      </div>
+    );
+  }
+
+  // Public Guest Routes: Landing (/), Login (/login), Register (/register)
+  if (!currentUser) {
+    if (pathname === "/login") {
+      return (
+        <>
+          <AuthPage
+            key="login"
+            mode="login"
+            onNavigate={navigate}
+            onAuthSuccess={handleAuthSuccess}
+          />
+          <ToastStack toasts={toasts} onDismiss={dismissToast} />
+        </>
+      );
+    }
+
+    if (pathname === "/register") {
+      return (
+        <>
+          <AuthPage
+            key="register"
+            mode="register"
+            onNavigate={navigate}
+            onAuthSuccess={handleAuthSuccess}
+          />
+          <ToastStack toasts={toasts} onDismiss={dismissToast} />
+        </>
+      );
+    }
+
+    return (
+      <>
+        <LandingPage onNavigate={navigate} />
+        <ToastStack toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
+
   const topbarTitle = selectedProject
     ? selectedProject.name
     : VIEW_TITLES[activeView] || "GEMILANG";
@@ -356,7 +474,7 @@ export default function App() {
         currentUser={currentUser}
         isOpenMobile={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
-        onNavigate={handleNavigate}
+        onNavigate={handleNavigateView}
         onSelectProject={handleSelectProject}
         onOpenNewProject={() =>
           setProjectModalState({ open: true, project: null })
@@ -376,7 +494,6 @@ export default function App() {
         />
 
         <main className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-          {/* Calm Backend Connectivity Notice */}
           {connectionError && (
             <div
               role="alert"
@@ -402,7 +519,7 @@ export default function App() {
               project={selectedProject}
               tasks={selectedProjectTasks}
               searchQuery={debouncedSearch}
-              onBack={() => setSelectedProjectId(null)}
+              onBack={() => navigate("/projects")}
               onUpdateProjectStatus={handleUpdateProjectStatus}
               onEditProject={(proj) =>
                 setProjectModalState({ open: true, project: proj })
@@ -437,7 +554,7 @@ export default function App() {
               activities={activities}
               isLoading={isLoading}
               onSelectProject={handleSelectProject}
-              onNavigate={handleNavigate}
+              onNavigate={handleNavigateView}
               onOpenNewProject={() =>
                 setProjectModalState({ open: true, project: null })
               }
@@ -537,10 +654,7 @@ export default function App() {
             isOpen={authModalOpen}
             currentUser={currentUser}
             onClose={() => setAuthModalOpen(false)}
-            onAuthChange={(user) => {
-              setCurrentUser(user);
-              refreshQuietly();
-            }}
+            onAuthChange={handleProfileOrLogout}
             onNotify={pushToast}
           />
         </Suspense>
