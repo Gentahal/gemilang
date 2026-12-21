@@ -1,455 +1,567 @@
-import { useState, useEffect, useMemo, lazy, Suspense } from "react";
-import useDebouncedValue from "./hooks/useDebouncedValue";
-import { filterProjects, computeDashboardStats } from "./utils/projectUtils";
-import Sidebar from "./components/Sidebar";
-import Navbar from "./components/Navbar";
-import DashboardStats from "./components/DashboardStats";
-import ProjectList from "./components/ProjectList";
-import AiAssistantWidget from "./components/AiAssistantWidget";
-import ActivityLog from "./components/ActivityLog";
-import WeatherWidget from "./components/WeatherWidget";
-
-// Code splitting: komponen besar dimuat saat dibutuhkan, bukan di bundle awal.
-const ProjectForm = lazy(() => import("./components/ProjectForm"));
-const ExternalTaskSync = lazy(() => import("./components/ExternalTaskSync"));
-const AuthProfileModal = lazy(() => import("./components/AuthProfileModal"));
 import {
-  checkApiHealth,
-  ensureAuthenticated,
-  fetchMyProfile,
-  fetchMasterSkills,
-  fetchMasterCategories,
-  fetchCompetitions,
-  fetchRecommendedCompetitions,
-  fetchMatchmakingPartners,
-  fetchMyTeams,
-  fetchNotifications,
-  toggleSaveCompetition,
-  markNotificationRead,
-  markAllNotificationsRead,
-  mapCompetitionToProject,
+  useState,
+  useEffect,
+  useMemo,
+  useCallback,
+  lazy,
+  Suspense,
+} from "react";
+import { RefreshCw, WifiOff } from "lucide-react";
+import useDebouncedValue from "./hooks/useDebouncedValue";
+import Sidebar from "./components/Sidebar";
+import Topbar from "./components/Topbar";
+import OverviewView from "./components/OverviewView";
+import ProjectsView from "./components/ProjectsView";
+import ProjectWorkspace from "./components/ProjectWorkspace";
+import GlobalTasksView from "./components/GlobalTasksView";
+import ActivityView from "./components/ActivityView";
+import ToastStack from "./components/ui/ToastStack";
+import { filterProjects } from "./utils/projectUtils";
+import {
+  API_URL,
+  clearSession,
+  getStoredToken,
+  getStoredUser,
+  fetchMe,
+  fetchProjects,
+  fetchProjectStats,
+  fetchTasks,
+  fetchActivities,
+  fetchWorkspaceUsers,
+  createProject,
+  updateProject,
+  deleteProject,
+  createTask,
+  bulkCreateTasks,
+  updateTask,
+  deleteTask,
 } from "./services/api";
 
-const INITIAL_PROJECTS = [
-  {
-    id: 1,
-    name: "Portal Pelayanan Publik Terpadu",
-    status: "In Progress",
-    deadline: "31 Des 2026",
-    progress: 78,
-    milestone: "14 dari 20 Sprint Selesai",
-    icon: "account_balance",
-    iconBg: "bg-primary-container/10",
-    iconColor: "text-primary-container",
-    members: [
-      {
-        name: "Fatimah Zahra",
-        avatar:
-          "https://ui-avatars.com/api/?name=Fatimah+Zahra&background=2563EB&color=fff",
-      },
-      {
-        name: "Rian Hidayat",
-        avatar:
-          "https://ui-avatars.com/api/?name=Rian+Hidayat&background=059669&color=fff",
-      },
-    ],
-  },
-];
+const ProjectModal = lazy(() => import("./components/ProjectModal"));
+const TaskModal = lazy(() => import("./components/TaskModal"));
+const AuthModal = lazy(() => import("./components/AuthModal"));
+const ConfirmDialog = lazy(() => import("./components/ui/ConfirmDialog"));
 
-async function requestDashboardBundle(signal) {
-  const healthRes = await checkApiHealth(signal);
-  await ensureAuthenticated();
+const VIEW_TITLES = {
+  overview: "Ringkasan",
+  projects: "Proyek",
+  tasks: "Papan Tugas",
+  activity: "Aktivitas",
+};
 
-  const [
-    profile,
-    skills,
-    cats,
-    compRes,
-    recComps,
-    matchRes,
-    teams,
-    notifRes,
-  ] = await Promise.all([
-    fetchMyProfile(signal),
-    fetchMasterSkills(signal),
-    fetchMasterCategories(signal),
-    fetchCompetitions({ page: 1, limit: 25 }, signal),
-    fetchRecommendedCompetitions(signal),
-    fetchMatchmakingPartners({}, signal),
-    fetchMyTeams(signal),
-    fetchNotifications(signal),
-  ]);
-
-  const mappedProjects = (compRes.items || []).map((comp) =>
-    mapCompetitionToProject(comp, teams, profile)
-  );
+async function fetchWorkspaceBundle(signal) {
+  const [projectList, taskList, statsData, activityList, userList] =
+    await Promise.all([
+      fetchProjects({}, signal),
+      fetchTasks({}, signal),
+      fetchProjectStats(signal),
+      fetchActivities({ limit: 40 }, signal),
+      fetchWorkspaceUsers(signal).catch(() => []),
+    ]);
 
   return {
-    health: healthRes?.data || { status: "healthy" },
-    profile,
-    skills,
-    cats,
-    recComps,
-    partners: matchRes.partners || [],
-    teams,
-    notifRes,
-    mappedProjects,
+    projects: Array.isArray(projectList) ? projectList : [],
+    tasks: Array.isArray(taskList) ? taskList : [],
+    stats: statsData || null,
+    activities: Array.isArray(activityList) ? activityList : [],
+    users: Array.isArray(userList) ? userList : [],
   };
 }
 
 export default function App() {
+  const [activeView, setActiveView] = useState("overview");
+  const [selectedProjectId, setSelectedProjectId] = useState(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
   const [projects, setProjects] = useState([]);
-  const [isLoadingProjects, setIsLoadingProjects] = useState(true);
-  const [isApiConnected, setIsApiConnected] = useState(false);
-  const [healthStatus, setHealthStatus] = useState(null);
+  const [tasks, setTasks] = useState([]);
+  const [stats, setStats] = useState(null);
+  const [activities, setActivities] = useState([]);
+  const [workspaceUsers, setWorkspaceUsers] = useState([]);
+  const [currentUser, setCurrentUser] = useState(() => getStoredUser());
 
-  const [currentUser, setCurrentUser] = useState(null);
-  const [masterSkills, setMasterSkills] = useState([]);
-  const [categories, setCategories] = useState([]);
-  const [selectedCategory, setSelectedCategory] = useState("ALL");
+  const [isLoading, setIsLoading] = useState(true);
+  const [connectionError, setConnectionError] = useState(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const debouncedSearch = useDebouncedValue(searchQuery, 250);
 
-  const [recommendedCompetitions, setRecommendedCompetitions] = useState([]);
-  const [recommendedPartners, setRecommendedPartners] = useState([]);
-  const [myTeams, setMyTeams] = useState([]);
-  const [notificationState, setNotificationState] = useState({
-    unread_count: 0,
-    upcoming_deadlines: [],
-    notifications: [],
+  // Modals
+  const [projectModalState, setProjectModalState] = useState({
+    open: false,
+    project: null,
+  });
+  const [taskModalState, setTaskModalState] = useState({
+    open: false,
+    task: null,
+    defaultProjectId: "",
+    defaultStatus: "To Do",
+  });
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [confirmState, setConfirmState] = useState({
+    open: false,
+    title: "",
+    description: "",
+    onConfirm: null,
+    isLoading: false,
   });
 
-  const [activeNav, setActiveNav] = useState("dashboard");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [isFormOpen, setIsFormOpen] = useState(false);
-  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [syncTrigger, setSyncTrigger] = useState(0);
+  // Toasts
+  const [toasts, setToasts] = useState([]);
 
-  const applyDashboardBundle = (bundle) => {
-    setHealthStatus(bundle.health);
-    setCurrentUser(bundle.profile);
-    setMasterSkills(bundle.skills);
-    setCategories(bundle.cats);
-    setRecommendedCompetitions(bundle.recComps);
-    setRecommendedPartners(bundle.partners);
-    setMyTeams(bundle.teams);
-    setNotificationState(bundle.notifRes);
-    setProjects(bundle.mappedProjects);
-    setIsApiConnected(true);
-  };
+  const pushToast = useCallback((message, type = "success") => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setToasts((prev) => [...prev.slice(-3), { id, message, type }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3800);
+  }, []);
 
-  const loadDashboardFromApi = async () => {
-    setIsLoadingProjects(true);
+  const dismissToast = useCallback((id) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const applyWorkspaceBundle = useCallback((bundle) => {
+    setProjects(bundle.projects);
+    setTasks(bundle.tasks);
+    setStats(bundle.stats);
+    setActivities(bundle.activities);
+    setWorkspaceUsers(bundle.users);
+    setConnectionError(null);
+  }, []);
+
+  const loadWorkspace = useCallback(async () => {
+    setIsLoading(true);
     try {
-      const bundle = await requestDashboardBundle();
-      applyDashboardBundle(bundle);
-    } catch {
-      setIsApiConnected(false);
-      setProjects((prev) => (prev.length > 0 ? prev : INITIAL_PROJECTS));
+      const bundle = await fetchWorkspaceBundle();
+      applyWorkspaceBundle(bundle);
+    } catch (err) {
+      setConnectionError(
+        err.message ||
+          `Tidak dapat terhubung ke server backend (${API_URL}).`
+      );
     } finally {
-      setIsLoadingProjects(false);
+      setIsLoading(false);
     }
-  };
+  }, [applyWorkspaceBundle]);
 
+  // Verify existing JWT session and fetch workspace data on initial mount
   useEffect(() => {
     const controller = new AbortController();
+    if (getStoredToken()) {
+      fetchMe(controller.signal)
+        .then((user) => setCurrentUser(user))
+        .catch((err) => {
+          if (err.status === 401) {
+            clearSession();
+            setCurrentUser(null);
+          }
+        });
+    }
 
-    requestDashboardBundle(controller.signal)
-      .then((bundle) => {
-        applyDashboardBundle(bundle);
-      })
+    fetchWorkspaceBundle(controller.signal)
+      .then((bundle) => applyWorkspaceBundle(bundle))
       .catch((err) => {
         if (err.name === "AbortError") return;
-        setIsApiConnected(false);
-        setProjects((prev) => (prev.length > 0 ? prev : INITIAL_PROJECTS));
+        setConnectionError(
+          err.message ||
+            `Tidak dapat terhubung ke server backend (${API_URL}).`
+        );
       })
       .finally(() => {
         if (!controller.signal.aborted) {
-          setIsLoadingProjects(false);
+          setIsLoading(false);
         }
       });
 
     return () => controller.abort();
-  }, [syncTrigger]);
+  }, [applyWorkspaceBundle]);
 
-  // Menambahkan project / kompetisi baru
-  const handleAddProject = async () => {
-    await loadDashboardFromApi();
+  const refreshQuietly = useCallback(async () => {
+    try {
+      const [projectList, taskList, statsData, activityList] =
+        await Promise.all([
+          fetchProjects(),
+          fetchTasks(),
+          fetchProjectStats(),
+          fetchActivities({ limit: 40 }),
+        ]);
+      setProjects(Array.isArray(projectList) ? projectList : []);
+      setTasks(Array.isArray(taskList) ? taskList : []);
+      setStats(statsData || null);
+      setActivities(Array.isArray(activityList) ? activityList : []);
+      setConnectionError(null);
+    } catch {
+      // Keep current view state
+    }
+  }, []);
+
+  // Navigation
+  const handleNavigate = (viewId) => {
+    setSelectedProjectId(null);
+    setActiveView(viewId);
   };
 
-  // Toggle simpan/bookmark kompetisi ke API (POST /api/v1/competitions/:id/save)
-  const handleToggleSaveProject = async (projectId) => {
-    try {
-      const res = await toggleSaveCompetition(projectId);
+  const handleSelectProject = (projectId) => {
+    setSelectedProjectId(projectId);
+    setActiveView("projects");
+  };
+
+  // Project CRUD
+  const handleSaveProject = async (payload) => {
+    const editing = projectModalState.project;
+    if (editing) {
+      const updated = await updateProject(editing.id, payload);
       setProjects((prev) =>
-        prev.map((p) =>
-          p.id === projectId ? { ...p, is_saved: Boolean(res?.is_saved) } : p
-        )
+        prev.map((p) => (p.id === updated.id ? updated : p))
       );
-    } catch {
-      // Ignore error
+      pushToast(`Proyek "${updated.name}" diperbarui.`);
+    } else {
+      const created = await createProject(payload);
+      setProjects((prev) => [created, ...prev]);
+      setSelectedProjectId(created.id);
+      setActiveView("projects");
+      pushToast(`Proyek "${created.name}" berhasil dibuat.`);
     }
+    await refreshQuietly();
   };
 
-  // Menghapus project dari daftar tampilan lokal
-  const handleDeleteProject = (projectId) => {
-    setProjects((prev) => prev.filter((p) => p.id !== projectId));
-  };
-
-  // Muat ulang data dari server API
-  const handleResetMock = () => {
-    loadDashboardFromApi();
-  };
-
-  // Tandai 1 notifikasi sudah dibaca (PATCH /api/v1/notifications/:id/read)
-  const handleMarkOneNotificationRead = async (notifId) => {
+  const handleUpdateProjectStatus = async (projectId, nextStatus) => {
+    const prevProjects = projects;
+    setProjects((prev) =>
+      prev.map((p) => (p.id === projectId ? { ...p, status: nextStatus } : p))
+    );
     try {
-      await markNotificationRead(notifId);
-      const updatedNotifs = await fetchNotifications();
-      setNotificationState(updatedNotifs);
-    } catch {
-      // Ignore
+      await updateProject(projectId, { status: nextStatus });
+      pushToast(`Status proyek diubah ke ${nextStatus}.`);
+      await refreshQuietly();
+    } catch (err) {
+      setProjects(prevProjects);
+      pushToast(err.message || "Gagal memperbarui status proyek.", "error");
     }
   };
 
-  // Tandai semua notifikasi sudah dibaca (PATCH /api/v1/notifications/read-all)
-  const handleMarkAllNotificationsRead = async () => {
+  const requestDeleteProject = (project) => {
+    setConfirmState({
+      open: true,
+      title: `Hapus proyek "${project.name}"?`,
+      description:
+        "Seluruh tugas di dalam proyek ini juga akan dihapus secara permanen. Tindakan ini tidak dapat dibatalkan.",
+      isLoading: false,
+      onConfirm: async () => {
+        setConfirmState((s) => ({ ...s, isLoading: true }));
+        try {
+          await deleteProject(project.id);
+          if (selectedProjectId === project.id) {
+            setSelectedProjectId(null);
+          }
+          pushToast(`Proyek "${project.name}" dihapus.`);
+          setConfirmState((s) => ({ ...s, open: false, isLoading: false }));
+          await refreshQuietly();
+        } catch (err) {
+          setConfirmState((s) => ({ ...s, isLoading: false }));
+          pushToast(err.message || "Gagal menghapus proyek.", "error");
+        }
+      },
+    });
+  };
+
+  // Task CRUD & Optimistic Kanban Moves
+  const handleSaveTask = async (payload, targetProjectId) => {
+    const editing = taskModalState.task;
+    if (editing) {
+      const updated = await updateTask(editing.id, payload);
+      setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+      pushToast(`Tugas "${updated.title}" diperbarui.`);
+    } else {
+      const pid = targetProjectId || selectedProjectId;
+      const created = await createTask(pid, payload);
+      setTasks((prev) => [created, ...prev]);
+      pushToast(`Tugas "${created.title}" ditambahkan.`);
+    }
+    await refreshQuietly();
+  };
+
+  const handleMoveTask = async (task, nextStatus) => {
+    if (task.status === nextStatus) return;
+    const prevTasks = tasks;
+    const nextTasks = tasks.map((t) =>
+      t.id === task.id ? { ...t, status: nextStatus } : t
+    );
+    setTasks(nextTasks);
+
     try {
-      await markAllNotificationsRead();
-      const updatedNotifs = await fetchNotifications();
-      setNotificationState(updatedNotifs);
-    } catch {
-      // Ignore
+      await updateTask(task.id, { status: nextStatus });
+      pushToast(`"${task.title}" dipindahkan ke ${nextStatus}.`);
+      await refreshQuietly();
+    } catch (err) {
+      setTasks(prevTasks);
+      pushToast(err.message || "Gagal memindahkan tugas.", "error");
     }
   };
 
-  const handleNavChange = (navId) => {
-    setActiveNav(navId);
-    if (navId === "user-management") {
-      setIsAuthModalOpen(true);
-    }
+  const handleBulkAddTasks = async (projectId, draftTasks) => {
+    const created = await bulkCreateTasks(projectId, draftTasks);
+    pushToast(`${created.length} tugas dari draf AI ditambahkan ke proyek.`);
+    await refreshQuietly();
   };
 
-  // Filter list project berdasarkan search query & kategori
-  // Optimisasi: debounce input pencarian + useMemo agar filter tidak dihitung
-  // ulang di setiap ketikan / render yang tidak terkait.
-  const debouncedQuery = useDebouncedValue(searchQuery, 300);
-  const filteredProjects = useMemo(
-    () => filterProjects(projects, debouncedQuery, selectedCategory),
-    [projects, debouncedQuery, selectedCategory]
+  const requestDeleteTask = (task) => {
+    setTaskModalState((s) => ({ ...s, open: false }));
+    setConfirmState({
+      open: true,
+      title: `Hapus tugas "${task.title}"?`,
+      description: "Tugas ini akan dihapus secara permanen dari papan proyek.",
+      isLoading: false,
+      onConfirm: async () => {
+        setConfirmState((s) => ({ ...s, isLoading: true }));
+        try {
+          await deleteTask(task.id);
+          pushToast(`Tugas "${task.title}" dihapus.`);
+          setConfirmState((s) => ({ ...s, open: false, isLoading: false }));
+          await refreshQuietly();
+        } catch (err) {
+          setConfirmState((s) => ({ ...s, isLoading: false }));
+          pushToast(err.message || "Gagal menghapus tugas.", "error");
+        }
+      },
+    });
+  };
+
+  // Derived view data
+  const selectedProject = useMemo(
+    () => projects.find((p) => p.id === selectedProjectId) || null,
+    [projects, selectedProjectId]
   );
 
-  // Statistik dinamis dari data API be-sobatpodium
-  const {
-    totalProjects: totalProjectsCount,
-    totalTasks: totalTasksCount,
-    completedTasks: completedTasksCount,
-    criticalTasks: criticalTasksCount,
-  } = useMemo(
-    () =>
-      computeDashboardStats({
-        projects,
-        masterSkills,
-        recommendedPartners,
-        myTeams,
-        currentUser,
-        notificationState,
-      }),
-    [projects, masterSkills, recommendedPartners, myTeams, currentUser, notificationState]
+  const selectedProjectTasks = useMemo(
+    () => tasks.filter((t) => t.projectId === selectedProjectId),
+    [tasks, selectedProjectId]
   );
 
-  const navbarUser = currentUser
-    ? {
-        name: currentUser.full_name,
-        role: `${currentUser.institution || "Sobat Podium"} • ${
-          currentUser.major || "Member"
-        }`,
-        location: currentUser.location_name || "Depok, ID",
-        avatar:
-          currentUser.avatar_url ||
-          `https://ui-avatars.com/api/?name=${encodeURIComponent(
-            currentUser.full_name
-          )}&background=2563EB&color=fff`,
-      }
-    : {
-        name: "Ucup Pratama",
-        role: "Universitas Indonesia • Ilmu Komputer",
-        location: "Depok, Jawa Barat",
-        avatar:
-          "https://ui-avatars.com/api/?name=Ucup+Pratama&background=2563EB&color=fff",
-      };
+  const overviewProjects = useMemo(
+    () => filterProjects(projects, debouncedSearch, "ALL"),
+    [projects, debouncedSearch]
+  );
+
+  const topbarTitle = selectedProject
+    ? selectedProject.name
+    : VIEW_TITLES[activeView] || "GEMILANG";
 
   return (
-    <div className="min-h-screen bg-background font-body-md text-body-md text-on-surface antialiased">
-      {/* 1. Komponen Sidebar Navigasi Kiri */}
+    <div className="min-h-screen bg-[#F8F9FB] text-slate-900">
       <Sidebar
-        activeNav={activeNav}
-        onNavChange={handleNavChange}
-        unreadCount={notificationState.unread_count}
-        institutionName={
-          currentUser?.institution || "Biro Teknologi & Sobat Podium"
+        activeView={activeView}
+        selectedProjectId={selectedProjectId}
+        projects={projects}
+        currentUser={currentUser}
+        isOpenMobile={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+        onNavigate={handleNavigate}
+        onSelectProject={handleSelectProject}
+        onOpenNewProject={() =>
+          setProjectModalState({ open: true, project: null })
         }
+        onOpenAuth={() => setAuthModalOpen(true)}
       />
 
-      {/* Main Layout Wrapper dengan Offset Sidebar (pl-64) */}
-      <div className="pl-64">
-        {/* 2. Komponen Navbar / Header Atas */}
-        <Navbar
+      <div className="lg:pl-60 flex flex-col min-h-screen">
+        <Topbar
+          title={topbarTitle}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
-          unreadCount={notificationState.unread_count}
-          isApiConnected={isApiConnected}
-          onOpenAuthModal={() => setIsAuthModalOpen(true)}
-          user={navbarUser}
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
+          onOpenNewProject={() =>
+            setProjectModalState({ open: true, project: null })
+          }
         />
 
-        {/* Konten Utama Aplikasi */}
-        <main className="relative pt-16 w-full min-h-screen bg-background">
-          <div className="flex flex-col w-full">
-            <div className="w-full max-w-7xl mx-auto px-gutter py-space-lg flex flex-col gap-space-xl">
-              {/* Top Action / Context Header */}
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-space-md">
-                <div className="flex flex-col gap-space-xs">
-                  <div className="flex items-center gap-space-xs flex-wrap">
-                    <span className="font-label-sm text-label-sm uppercase tracking-wider text-secondary">
-                      Dashboard Operasional &amp; Kolaborasi Tim
-                    </span>
-                    <span className="text-outline-variant font-label-sm">•</span>
-                    <span className="font-label-sm text-label-sm text-on-surface-variant flex items-center gap-1">
-                      <span
-                        className="material-symbols-outlined text-sm text-secondary"
-                        aria-hidden="true"
-                      >
-                        verified_user
-                      </span>
-                      {currentUser?.institution || "Universitas Indonesia"} (
-                      {currentUser?.email || "ucup@sobatpodium.id"})
-                    </span>
-                  </div>
-                  <h1 className="font-headline-lg text-headline-lg font-bold text-on-surface tracking-tight">
-                    Selamat Datang Kembali, {navbarUser.name}
-                  </h1>
-                  <p className="font-body-md text-body-md text-secondary">
-                    Monitoring terpusat kompetisi, rekomendasi partner matchmaking, pembentukan tim, dan notifikasi dari API be-sobatpodium.
-                  </p>
-                </div>
-
-                <div className="flex items-center flex-wrap gap-space-sm">
-                  {/* Tombol Kelola Sesi JWT / Ganti Akun */}
-                  <button
-                    onClick={() => setIsAuthModalOpen(true)}
-                    className="flex items-center gap-space-xs px-space-md py-2 rounded-lg bg-ai-surface text-ai-accent font-title-sm text-title-sm shadow-sm hover:bg-ai-border/40 transition-colors cursor-pointer"
-                    type="button"
-                  >
-                    <span
-                      className="material-symbols-outlined text-ai-accent text-lg"
-                      aria-hidden="true"
-                    >
-                      shield_person
-                    </span>
-                    <span>Akun JWT &amp; Profil</span>
-                  </button>
-
-                  {/* Tombol Buat Project / Kompetisi (Membuka Form Tambah Data ke API) */}
-                  <button
-                    onClick={() => setIsFormOpen(true)}
-                    className="flex items-center gap-space-xs px-space-md py-2 rounded-lg bg-primary-container text-on-primary font-title-sm text-title-sm shadow-sm hover:bg-primary transition-colors cursor-pointer"
-                    type="button"
-                  >
-                    <span
-                      className="material-symbols-outlined text-lg"
-                      aria-hidden="true"
-                    >
-                      add
-                    </span>
-                    <span>Tambah Kompetisi / Project</span>
-                  </button>
-                </div>
+        <main className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+          {/* Calm Backend Connectivity Notice */}
+          {connectionError && (
+            <div
+              role="alert"
+              className="mb-6 px-4 py-3 rounded-xl bg-amber-50 border border-amber-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div className="flex items-center gap-2.5 text-xs text-amber-900">
+                <WifiOff className="w-4 h-4 text-amber-700 shrink-0" />
+                <span>{connectionError}</span>
               </div>
-
-              {/* 3. Komponen Ringkasan Statistik Data (4 Kartu Eksekutif) */}
-              <DashboardStats
-                totalProjects={totalProjectsCount}
-                totalTasks={totalTasksCount}
-                completedTasks={completedTasksCount}
-                criticalTasks={criticalTasksCount}
-              />
-
-              {/* Middle Section: Daftar Project / Kompetisi Prioritas & AI Matchmaking Widget */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter">
-                {/* 4. Komponen Daftar Data Proyek & Kompetisi (/api/v1/competitions) */}
-                <ProjectList
-                  projects={filteredProjects}
-                  isLoading={isLoadingProjects}
-                  isApiConnected={isApiConnected}
-                  selectedCategory={selectedCategory}
-                  categories={categories}
-                  onSelectCategory={setSelectedCategory}
-                  onDeleteProject={handleDeleteProject}
-                  onToggleSaveProject={handleToggleSaveProject}
-                  onOpenForm={() => setIsFormOpen(true)}
-                  onResetMock={handleResetMock}
-                />
-
-                {/* 5. Komponen AI & Matchmaking Staging Widget */}
-                <AiAssistantWidget
-                  recommendedCompetitions={recommendedCompetitions}
-                  recommendedPartners={recommendedPartners}
-                  onDataMutated={() => setSyncTrigger((n) => n + 1)}
-                />
-              </div>
-
-              {/* Section Konsumsi REST API be-sobatpodium (GET, Loading/Error/Success, Render List, & POST) */}
-              <Suspense fallback={<div className="h-64 rounded-xl bg-surface-container-low/40" />}>
-                <ExternalTaskSync
-                  onDataMutated={() => setSyncTrigger((n) => n + 1)}
-                />
-              </Suspense>
-
-              {/* Bottom Section: Notifications / Activity Log & Geo/Cloud API Status */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter">
-                {/* 6. Komponen Activity Log & Notifications (/api/v1/notifications) */}
-                <ActivityLog
-                  notifications={notificationState.notifications}
-                  upcomingDeadlines={notificationState.upcoming_deadlines}
-                  unreadCount={notificationState.unread_count}
-                  onMarkOneRead={handleMarkOneNotificationRead}
-                  onMarkAllRead={handleMarkAllNotificationsRead}
-                />
-
-                {/* 7. Komponen Geo & Cloud Health Widget (/api/v1/health) */}
-                <WeatherWidget
-                  healthStatus={healthStatus}
-                  currentUser={currentUser}
-                  nearestCompetition={projects[0] || null}
-                />
-              </div>
+              <button
+                type="button"
+                onClick={() => loadWorkspace()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-amber-200 text-xs font-medium text-amber-900 hover:bg-amber-100/60 self-start sm:self-auto cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Coba Lagi</span>
+              </button>
             </div>
-          </div>
+          )}
+
+          {selectedProject ? (
+            <ProjectWorkspace
+              project={selectedProject}
+              tasks={selectedProjectTasks}
+              searchQuery={debouncedSearch}
+              onBack={() => setSelectedProjectId(null)}
+              onUpdateProjectStatus={handleUpdateProjectStatus}
+              onEditProject={(proj) =>
+                setProjectModalState({ open: true, project: proj })
+              }
+              onDeleteProject={requestDeleteProject}
+              onOpenNewTask={(defaultStatus = "To Do") =>
+                setTaskModalState({
+                  open: true,
+                  task: null,
+                  defaultProjectId: selectedProject.id,
+                  defaultStatus,
+                })
+              }
+              onSelectTask={(task) =>
+                setTaskModalState({
+                  open: true,
+                  task,
+                  defaultProjectId: task.projectId,
+                  defaultStatus: task.status,
+                })
+              }
+              onMoveTask={handleMoveTask}
+              onBulkAddTasks={handleBulkAddTasks}
+              onNotify={pushToast}
+            />
+          ) : activeView === "overview" ? (
+            <OverviewView
+              currentUser={currentUser}
+              projects={overviewProjects}
+              tasks={tasks}
+              stats={stats}
+              activities={activities}
+              isLoading={isLoading}
+              onSelectProject={handleSelectProject}
+              onNavigate={handleNavigate}
+              onOpenNewProject={() =>
+                setProjectModalState({ open: true, project: null })
+              }
+              onSelectTask={(task) =>
+                setTaskModalState({
+                  open: true,
+                  task,
+                  defaultProjectId: task.projectId,
+                  defaultStatus: task.status,
+                })
+              }
+            />
+          ) : activeView === "projects" ? (
+            <ProjectsView
+              projects={projects}
+              searchQuery={debouncedSearch}
+              isLoading={isLoading}
+              onSelectProject={handleSelectProject}
+              onOpenNewProject={() =>
+                setProjectModalState({ open: true, project: null })
+              }
+              onEditProject={(proj) =>
+                setProjectModalState({ open: true, project: proj })
+              }
+              onDeleteProject={requestDeleteProject}
+            />
+          ) : activeView === "tasks" ? (
+            <GlobalTasksView
+              tasks={tasks}
+              projects={projects}
+              searchQuery={debouncedSearch}
+              onMoveTask={handleMoveTask}
+              onSelectTask={(task) =>
+                setTaskModalState({
+                  open: true,
+                  task,
+                  defaultProjectId: task.projectId,
+                  defaultStatus: task.status,
+                })
+              }
+              onOpenNewTask={(defaultStatus = "To Do", projectId = "") =>
+                setTaskModalState({
+                  open: true,
+                  task: null,
+                  defaultProjectId: projectId,
+                  defaultStatus,
+                })
+              }
+            />
+          ) : (
+            <ActivityView activities={activities} projects={projects} />
+          )}
         </main>
       </div>
 
-      {/* 8. Komponen Form Tambah Data Kompetisi/Project (POST /api/v1/competitions) */}
-      {isFormOpen && (
+      {/* Lazy-loaded Modals */}
+      {projectModalState.open && (
         <Suspense fallback={null}>
-          <ProjectForm
-            isOpen={isFormOpen}
-            onClose={() => setIsFormOpen(false)}
-            onAddProject={handleAddProject}
-            masterSkills={masterSkills}
+          <ProjectModal
+            isOpen={projectModalState.open}
+            project={projectModalState.project}
+            defaultOwner={currentUser?.name || ""}
+            onClose={() =>
+              setProjectModalState({ open: false, project: null })
+            }
+            onSubmit={handleSaveProject}
           />
         </Suspense>
       )}
 
-      {/* 9. Modal Sesi Autentikasi JWT & Profil (be-sobatpodium + Supabase Avatar) */}
-      {isAuthModalOpen && (
+      {taskModalState.open && (
         <Suspense fallback={null}>
-          <AuthProfileModal
-            isOpen={isAuthModalOpen}
-            onClose={() => setIsAuthModalOpen(false)}
-            currentUser={currentUser}
-            onSessionUpdated={() => setSyncTrigger((n) => n + 1)}
+          <TaskModal
+            isOpen={taskModalState.open}
+            task={taskModalState.task}
+            projects={projects}
+            defaultProjectId={taskModalState.defaultProjectId}
+            defaultStatus={taskModalState.defaultStatus}
+            workspaceUsers={workspaceUsers}
+            onClose={() =>
+              setTaskModalState({
+                open: false,
+                task: null,
+                defaultProjectId: "",
+                defaultStatus: "To Do",
+              })
+            }
+            onSubmit={handleSaveTask}
+            onRequestDelete={requestDeleteTask}
           />
         </Suspense>
       )}
+
+      {authModalOpen && (
+        <Suspense fallback={null}>
+          <AuthModal
+            isOpen={authModalOpen}
+            currentUser={currentUser}
+            onClose={() => setAuthModalOpen(false)}
+            onAuthChange={(user) => {
+              setCurrentUser(user);
+              refreshQuietly();
+            }}
+            onNotify={pushToast}
+          />
+        </Suspense>
+      )}
+
+      {confirmState.open && (
+        <Suspense fallback={null}>
+          <ConfirmDialog
+            isOpen={confirmState.open}
+            title={confirmState.title}
+            description={confirmState.description}
+            isLoading={confirmState.isLoading}
+            onConfirm={confirmState.onConfirm}
+            onCancel={() =>
+              setConfirmState((s) => ({ ...s, open: false }))
+            }
+          />
+        </Suspense>
+      )}
+
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }

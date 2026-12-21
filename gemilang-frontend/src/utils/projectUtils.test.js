@@ -1,19 +1,24 @@
 import { describe, it, expect } from "vitest";
-import { filterProjects, computeDashboardStats, paginate } from "./projectUtils";
+import {
+  filterProjects,
+  computeDashboardStats,
+  paginate,
+  sortProjects,
+  groupTasksByStatus,
+  getDeadlineMeta,
+  getInitials,
+} from "./projectUtils";
 
 const sample = () => [
-  { id: 1, name: "Lomba UI/UX", category: "Design", organizer: "Kemendikbud", is_saved: true },
-  { id: 2, name: "Hackathon Nasional", category: "Technology", organizer: "Gemastik" },
-  { id: 3, name: "Business Case", category: "Business", organizer: "BEM UI", is_saved: false },
+  { id: 1, name: "Lomba UI/UX", category: "Design", organizer: "Kemendikbud", status: "Planning", progress: 20, is_saved: true },
+  { id: 2, name: "Hackathon Nasional", category: "Technology", organizer: "Gemastik", status: "In Progress", progress: 75 },
+  { id: 3, name: "Business Case", category: "Business", organizer: "BEM UI", status: "Completed", progress: 100, is_saved: false },
 ];
 
 describe("filterProjects", () => {
   it("mengembalikan semua project bila query kosong dan kategori ALL (happy path)", () => {
-    // Arrange
     const projects = sample();
-    // Act
     const result = filterProjects(projects, "", "ALL");
-    // Assert
     expect(result).toHaveLength(3);
   });
 
@@ -24,10 +29,11 @@ describe("filterProjects", () => {
     expect(filterProjects(projects, "bem", "ALL").map((p) => p.id)).toEqual([3]);
   });
 
-  it("memfilter kategori SAVED dan kategori spesifik", () => {
+  it("memfilter kategori SAVED, kategori spesifik, dan status proyek", () => {
     const projects = sample();
     expect(filterProjects(projects, "", "SAVED").map((p) => p.id)).toEqual([1]);
     expect(filterProjects(projects, "", "Technology").map((p) => p.id)).toEqual([2]);
+    expect(filterProjects(projects, "", "In Progress").map((p) => p.id)).toEqual([2]);
   });
 
   it("edge: input bukan array atau field undefined tidak menyebabkan error", () => {
@@ -100,5 +106,34 @@ describe("paginate", () => {
     expect(paginate([], 1, 5)).toEqual({ items: [], total: 0, totalPages: 1, page: 1 });
     expect(paginate(items, 1, 0).items).toEqual([1]);
     expect(paginate(undefined, 1, 5).items).toEqual([]);
+  });
+});
+
+describe("sortProjects & Kanban helpers", () => {
+  it("mengurutkan proyek berdasarkan progres dan nama tanpa mutasi", () => {
+    const projects = sample();
+    expect(sortProjects(projects, "progress").map((p) => p.id)).toEqual([3, 2, 1]);
+    expect(sortProjects(projects, "name").map((p) => p.id)).toEqual([3, 2, 1]);
+  });
+
+  it("mengelompokkan tugas berdasarkan 4 kolom status Kanban", () => {
+    const grouped = groupTasksByStatus([
+      { id: "a", status: "To Do" },
+      { id: "b", status: "In Progress" },
+      { id: "c", status: "Done" },
+      { id: "d", status: "Unknown" },
+    ]);
+    expect(grouped["To Do"]).toHaveLength(2);
+    expect(grouped["In Progress"]).toHaveLength(1);
+    expect(grouped.Review).toHaveLength(0);
+    expect(grouped.Done).toHaveLength(1);
+  });
+
+  it("menghitung meta deadline dan inisial nama dengan aman", () => {
+    expect(getDeadlineMeta(null).tone).toBe("none");
+    expect(getDeadlineMeta("2020-01-01T00:00:00Z", false).tone).toBe("overdue");
+    expect(getDeadlineMeta("2020-01-01T00:00:00Z", true).tone).toBe("done");
+    expect(getInitials("Genta Halilintar")).toBe("GH");
+    expect(getInitials("Admin")).toBe("AD");
   });
 });

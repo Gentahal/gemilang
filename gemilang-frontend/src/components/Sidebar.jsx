@@ -1,105 +1,235 @@
-export default function Sidebar({
-  activeNav = "dashboard",
-  onNavChange,
-  unreadCount = 0,
-  institutionName = "Biro Teknologi & Sobat Podium",
-}) {
-  const navItems = [
-    { id: "dashboard", label: "Dashboard", icon: "dashboard" },
-    { id: "projects", label: "Projects & Lomba", icon: "folder_open" },
-    { id: "kanban-board", label: "Matchmaking & Tim", icon: "view_kanban" },
-    {
-      id: "notifications",
-      label: "Notifications",
-      icon: "notifications",
-      badge: unreadCount > 0 ? unreadCount : undefined,
-    },
-    { id: "user-management", label: "Profil & Akun JWT", icon: "group" },
-  ];
+import {
+  LayoutGrid,
+  FolderKanban,
+  CheckSquare,
+  Clock,
+  LogIn,
+  X,
+  Plus,
+} from "lucide-react";
+import { getInitials } from "../utils/projectUtils";
 
-  return (
-    <aside className="fixed left-0 top-0 h-full w-64 bg-surface z-50 flex flex-col justify-between shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
-      <div className="flex flex-col">
-        {/* Brand Header */}
-        <div className="h-16 px-space-md flex items-center gap-space-sm bg-surface">
+const NAV_ITEMS = [
+  { id: "overview", label: "Ringkasan", icon: LayoutGrid },
+  { id: "projects", label: "Proyek", icon: FolderKanban },
+  { id: "tasks", label: "Papan Tugas", icon: CheckSquare },
+  { id: "activity", label: "Aktivitas", icon: Clock },
+];
+
+export default function Sidebar({
+  activeView,
+  selectedProjectId,
+  projects = [],
+  currentUser,
+  isOpenMobile,
+  onCloseMobile,
+  onNavigate,
+  onSelectProject,
+  onOpenNewProject,
+  onOpenAuth,
+}) {
+  const sidebarBody = (
+    <div className="flex flex-col h-full bg-white border-r border-slate-200/80">
+      {/* Brand */}
+      <div className="h-14 px-4 flex items-center justify-between border-b border-slate-100 shrink-0">
+        <button
+          type="button"
+          onClick={() => {
+            onNavigate("overview");
+            onCloseMobile?.();
+          }}
+          className="flex items-center gap-2.5 text-left cursor-pointer"
+        >
           <img
-            alt="GEMILANG Logo"
-            className="h-9 w-9 object-cover rounded-md shadow-sm"
             src="/images/logo/logo-96.jpeg"
-            width={36}
-            height={36}
+            alt="GEMILANG"
+            width={28}
+            height={28}
             fetchPriority="high"
             decoding="async"
+            className="w-7 h-7 rounded-lg object-cover ring-1 ring-slate-200"
           />
-          <div className="flex flex-col">
-            <span className="font-headline-md text-headline-md font-bold tracking-tight text-on-surface">
-              GEMILANG
-            </span>
-            <span className="font-label-sm text-label-sm text-secondary uppercase tracking-wider">
-              Enterprise PMS
-            </span>
-          </div>
-        </div>
+          <span className="text-[15px] font-semibold tracking-[-0.02em] text-slate-900">
+            GEMILANG
+          </span>
+        </button>
 
-        {/* Agency Unit Badge */}
-        <div className="px-space-md py-space-sm">
-          <div className="px-space-sm py-space-xs rounded bg-surface-container-low flex items-center gap-space-xs">
-            <span
-              className="material-symbols-outlined text-sm text-secondary"
-              aria-hidden="true"
-            >
-              domain
-            </span>
-            <span className="font-label-sm text-label-sm text-on-surface-variant truncate">
-              {institutionName}
-            </span>
-          </div>
-        </div>
+        {isOpenMobile && (
+          <button
+            type="button"
+            onClick={onCloseMobile}
+            aria-label="Tutup navigasi"
+            className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
+      </div>
 
-        {/* Navigation Items */}
-        <nav className="flex flex-col gap-space-xs px-space-sm py-space-sm">
-          {navItems.map((item) => {
-            const isActive = activeNav === item.id;
+      {/* Primary Nav */}
+      <div className="px-3 py-4 flex-1 overflow-y-auto flex flex-col gap-6">
+        <nav aria-label="Navigasi utama" className="flex flex-col gap-0.5">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const isActive =
+              activeView === item.id && !selectedProjectId;
             return (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => onNavChange && onNavChange(item.id)}
-                className={`flex items-center justify-between px-space-md py-space-sm rounded-lg transition-all group text-left cursor-pointer ${
+                onClick={() => {
+                  onNavigate(item.id);
+                  onCloseMobile?.();
+                }}
+                className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13.5px] font-medium transition-colors cursor-pointer ${
                   isActive
-                    ? "bg-primary-container text-on-primary font-title-sm shadow-sm"
-                    : "text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface"
+                    ? "bg-slate-100 text-slate-900"
+                    : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                 }`}
               >
-                <div className="flex items-center gap-space-sm">
-                  <span
-                    className={`material-symbols-outlined transition-colors ${
-                      isActive
-                        ? "text-on-primary"
-                        : "text-on-surface-variant group-hover:text-on-surface"
-                    }`}
-                    aria-hidden="true"
-                  >
-                    {item.icon}
-                  </span>
-                  <span className="font-title-sm text-title-sm">{item.label}</span>
-                </div>
-                {item.badge !== undefined && (
-                  <span
-                    className={`px-space-xs py-0.5 rounded-full font-label-sm text-label-sm ${
-                      isActive
-                        ? "bg-white/20 text-on-primary"
-                        : "bg-secondary-container text-on-secondary-fixed"
-                    }`}
-                  >
-                    {item.badge}
-                  </span>
-                )}
+                <Icon
+                  className={`w-4 h-4 shrink-0 ${
+                    isActive ? "text-indigo-600" : "text-slate-400"
+                  }`}
+                />
+                <span>{item.label}</span>
               </button>
             );
           })}
         </nav>
+
+        {/* Quick Project Switcher */}
+        <div className="flex flex-col gap-1.5">
+          <div className="px-3 flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Proyek Anda
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                onOpenNewProject?.();
+                onCloseMobile?.();
+              }}
+              aria-label="Buat proyek baru"
+              title="Proyek baru"
+              className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {projects.length === 0 ? (
+            <p className="px-3 py-1.5 text-xs text-slate-400">
+              Belum ada proyek
+            </p>
+          ) : (
+            <div className="flex flex-col gap-0.5">
+              {projects.slice(0, 8).map((proj) => {
+                const isSelected = selectedProjectId === proj.id;
+                const dotColor =
+                  proj.status === "Completed"
+                    ? "bg-emerald-500"
+                    : proj.status === "In Progress"
+                      ? "bg-indigo-500"
+                      : proj.status === "On Hold"
+                        ? "bg-amber-500"
+                        : "bg-slate-400";
+                return (
+                  <button
+                    key={proj.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectProject(proj.id);
+                      onCloseMobile?.();
+                    }}
+                    className={`flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg text-[13px] transition-colors cursor-pointer text-left ${
+                      isSelected
+                        ? "bg-indigo-50 text-indigo-900 font-medium"
+                        : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotColor}`}
+                      />
+                      <span className="truncate">{proj.name}</span>
+                    </span>
+                    <span className="text-[11px] text-slate-400 tabular-nums shrink-0">
+                      {proj.progress ?? 0}%
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
-    </aside>
+
+      {/* Account Footer */}
+      <div className="p-3 border-t border-slate-100 shrink-0">
+        <button
+          type="button"
+          onClick={() => {
+            onOpenAuth?.();
+            onCloseMobile?.();
+          }}
+          className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer text-left"
+        >
+          {currentUser ? (
+            <>
+              <div className="w-8 h-8 rounded-full bg-slate-900 text-white text-xs font-semibold flex items-center justify-center shrink-0">
+                {getInitials(currentUser.name)}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-[13px] font-medium text-slate-900 truncate leading-tight">
+                  {currentUser.name}
+                </p>
+                <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                  {currentUser.role}
+                </p>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+                <LogIn className="w-4 h-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-[13px] font-medium text-slate-900 leading-tight">
+                  Masuk / Daftar
+                </p>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Sinkronisasi profil tim
+                </p>
+              </div>
+            </>
+          )}
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <>
+      {/* Desktop fixed sidebar */}
+      <aside className="hidden lg:block fixed left-0 top-0 bottom-0 w-60 z-30">
+        {sidebarBody}
+      </aside>
+
+      {/* Mobile slide-over drawer */}
+      {isOpenMobile && (
+        <div
+          className="lg:hidden fixed inset-0 z-50 flex"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) onCloseMobile?.();
+          }}
+        >
+          <div className="fixed inset-0 bg-slate-900/35 backdrop-blur-[1px]" />
+          <div className="relative w-64 max-w-[82vw] h-full z-10 shadow-xl">
+            {sidebarBody}
+          </div>
+        </div>
+      )}
+    </>
   );
 }
